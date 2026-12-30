@@ -28,6 +28,13 @@ internal readonly struct TickConverter
 
     public DateTime ToUtc(DateTimeOffset baseUtc, long ticksFromStart)
     {
-        return baseUtc.UtcDateTime.AddTicks((long)(ticksFromStart * (double)TimeSpan.TicksPerSecond / _frequency));
+        // Keep common stopwatch frequencies on the 64-bit path.
+        var delta = _frequency switch
+        {
+            TimeSpan.TicksPerSecond => ticksFromStart,
+            1_000_000_000 => ticksFromStart / 100,
+            _ => checked((long)((Int128)ticksFromStart * TimeSpan.TicksPerSecond / _frequency))
+        };
+        return baseUtc.UtcDateTime.AddTicks(delta);
     }
 }

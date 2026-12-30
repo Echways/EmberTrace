@@ -7,6 +7,19 @@ namespace EmberTrace.Tests.Time;
 public class TickConverterTests
 {
     [TestMethod]
+    [DataRow(10_000_000L, 9_007_199_254_740_993L, 9_007_199_254_740_993L)]
+    [DataRow(1_000_000_000L, 9_007_199_254_740_999L, 90_071_992_547_409L)]
+    [DataRow(3_000_000L, 3_000_000_000_000L, 10_000_000_000_000L)]
+    [DataRow(1_000_000_000L, -199L, -1L)]
+    public void ToUtc_TruncatesOnlyAfterScaling(long frequency, long elapsed, long expected)
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var end = new TickConverter(frequency).ToUtc(start, elapsed);
+
+        Assert.AreEqual(expected, end.Ticks - start.UtcDateTime.Ticks);
+    }
+
+    [TestMethod]
     [DataRow(4_000L, 2_000L, 500.0, 500_000.0)]
     [DataRow(1_000_000_000L, 3L, 0.000003, 0.003)]
     [DataRow(4_000L, -2_000L, -500.0, -500_000.0)]
