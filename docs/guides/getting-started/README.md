@@ -94,6 +94,10 @@ Open `out/trace.json` in `chrome://tracing` or in the [Perfetto](https://ui.perf
 
 The [text report](../../assets/getting-started-first-trace.txt) of the same session is kept next to the image.
 
+Check the summary before interpreting timings. The six scope events form three pairs. Zero drops and zero unmatched ends confirm that the recorder captured the boundaries in this example.
+
+![Event and loss counts](../../assets/first-trace-integrity.png)
+
 ## A ready-made scenario
 
 The repository holds a scenario with scopes, flows, `async` code, export and a report:

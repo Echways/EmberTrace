@@ -142,6 +142,10 @@ Console.WriteLine(text);
 
 The [text report](../../assets/analysis-slice.txt) of this session is kept next to the image.
 
+Compare p50 and p95 in the Sort row. Most calls are short, but the slowest calls take several times the median. The asterisk flags a distribution where the median alone can mislead. With only 24 calls, collect more data before treating p99 as a stable estimate.
+
+![Sort latency percentiles](../../assets/analysis-percentiles.png)
+
 ## Flame graphs
 
 `TraceText.WriteCollapsedStacks` writes the merged call tree as collapsed stacks — one `Outer;Inner 4000` line per
