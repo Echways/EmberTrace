@@ -18,11 +18,12 @@ internal sealed class Profiler
     private readonly TimeProvider _clock;
     private readonly IEnvironmentReader _environmentReader;
     private readonly TraceMetadataRegistry _registry;
-    private int _enabled;
+    private readonly object _lifetime = new();
+    private bool _starting;
     private ITraceMetadataProvider? _metadata;
     private long _nextFlowId;
     private RuntimeCounterSampler? _runtimeSampler;
-    private ProfilingState? _state;
+    private volatile ProfilingState? _state;
 
     public Profiler(
         TimeProvider? clock = null,
@@ -34,22 +35,39 @@ internal sealed class Profiler
         _registry = registry ?? TraceMetadataRegistry.Shared;
     }
 
-    public bool IsRunning => Volatile.Read(ref _enabled) == 1;
+    public bool IsRunning => _state is not null;
+    internal long SessionId => _state?.Id ?? 0;
+    internal ProfilingState? State => _state;
 
     public ITraceMetadataProvider Metadata => _metadata ?? _registry.CreateProvider();
 
-    public void Start(SessionOptions? options = null)
+    public long Start(SessionOptions? options = null)
+    {
+        lock (_lifetime)
+        {
+            if (_starting || IsRunning)
+                throw new InvalidOperationException("Profiler session already running.");
+
+            _starting = true;
+            try
+            {
+                return StartCore(options);
+            }
+            finally
+            {
+                _starting = false;
+            }
+        }
+    }
+
+    private long StartCore(SessionOptions? options)
     {
         var opts = options ?? new SessionOptions();
         ValidateRetention(opts);
 
-        if (Interlocked.Exchange(ref _enabled, 1) == 1)
-            throw new InvalidOperationException("Profiler session already running.");
-
         var chunkCapacity = Math.Max(1024, opts.ChunkCapacity);
         var collector = new SessionCollector(opts, new ChunkPool(chunkCapacity, ChunkPool.DefaultMaxRetained),
             chunkCapacity);
-        _nextFlowId = 0;
 
         var meta = _registry.CreateProvider();
         if (opts.EnableRuntimeMetadata)
@@ -66,32 +84,50 @@ internal sealed class Profiler
 
         var environment = CaptureEnvironment(opts);
 
-        _metadata = meta;
-        _state = new ProfilingState(opts, collector, meta, categoryFilter, sampling, Timestamp.Now(),
+        var state = new ProfilingState(opts, collector, meta, categoryFilter, sampling, Timestamp.Now(),
             _clock.GetUtcNow(), environment);
 
         if (opts.RuntimeCounters != RuntimeCounters.None)
         {
             var sampler = new RuntimeCounterSampler(this, opts.RuntimeCounters, opts.RuntimeCounterInterval);
-            _runtimeSampler = sampler;
-            sampler.Start();
+            try
+            {
+                sampler.Start();
+                _runtimeSampler = sampler;
+            }
+            catch
+            {
+                sampler.Dispose();
+                throw;
+            }
+        }
+
+        _metadata = meta;
+        _state = state;
+        return state.Id;
+    }
+
+    public TraceSession Stop() =>
+        TryStop(null) ?? throw new InvalidOperationException("Profiler session is not running.");
+
+    internal TraceSession? TryStop(long? expectedId)
+    {
+        lock (_lifetime)
+        {
+            var state = _state;
+            if (state is null || (expectedId.HasValue && state.Id != expectedId))
+                return null;
+
+            _state = null;
+            return StopCore(state);
         }
     }
 
-    public TraceSession Stop()
+    private TraceSession StopCore(ProfilingState state)
     {
-        if (Interlocked.Exchange(ref _enabled, 0) == 0)
-            throw new InvalidOperationException("Profiler session is not running.");
-
         var sampler = _runtimeSampler;
         _runtimeSampler = null;
         sampler?.Dispose();
-
-        var state = _state;
-        _state = null;
-
-        if (state is null)
-            return EmptySession(false);
 
         state.EndTs = Timestamp.Now();
 
@@ -121,13 +157,13 @@ internal sealed class Profiler
             CaptureEnvironment(state.Options));
     }
 
-    public TraceSession Snapshot(TimeSpan window)
+    public TraceSession Snapshot(TimeSpan window, long? expectedId = null)
     {
         if (window < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(window), window, "The snapshot window cannot be negative.");
 
         var state = _state;
-        if (state is null || !IsRunning)
+        if (state is null || (expectedId.HasValue && state.Id != expectedId))
             return EmptySession(true);
 
         var collector = state.Collector;
@@ -229,33 +265,22 @@ internal sealed class Profiler
 
     public Scope Scope(int id)
     {
-        if (!IsRunning) return new Scope(id, null, false);
-        Write(id, TraceEventKind.Begin, 0, AsyncScopeContext.Current);
-        return new Scope(id, this, true);
+        var session = SessionId;
+        if (session == 0)
+            return default;
+
+        Write(id, TraceEventKind.Begin, 0, 0, session);
+        return new Scope(id, this, session);
     }
 
-    internal void EndScope(int id)
-    {
-        EndImpl(id);
-    }
+    internal void EndScope(int id, long session) =>
+        Write(id, TraceEventKind.End, 0, 0, session);
 
-    private void EndImpl(int id)
-    {
-        if (!IsRunning) return;
-        Write(id, TraceEventKind.End, 0, AsyncScopeContext.Current);
-    }
+    internal void BeginAsyncScope(int id, long scopeId, long parentScopeId, long session) =>
+        Write(id, TraceEventKind.Begin, scopeId, parentScopeId, session);
 
-    internal void BeginAsyncScope(int id, long scopeId, long parentScopeId)
-    {
-        if (!IsRunning) return;
-        Write(id, TraceEventKind.Begin, scopeId, parentScopeId);
-    }
-
-    internal void EndAsyncScope(int id, long scopeId, long parentScopeId)
-    {
-        if (!IsRunning) return;
-        Write(id, TraceEventKind.End, scopeId, parentScopeId);
-    }
+    internal void EndAsyncScope(int id, long scopeId, long parentScopeId, long session) =>
+        Write(id, TraceEventKind.End, scopeId, parentScopeId, session);
 
     public long NewFlowId()
     {
@@ -270,18 +295,18 @@ internal sealed class Profiler
         Write(id, TraceEventKind.FlowStart, flowId, 0);
     }
 
-    public void FlowStep(int id, long flowId)
+    public void FlowStep(int id, long flowId, long session = 0)
     {
         if (!IsRunning) return;
         if (flowId == 0) return;
-        Write(id, TraceEventKind.FlowStep, flowId, 0);
+        Write(id, TraceEventKind.FlowStep, flowId, 0, session);
     }
 
-    public void FlowEnd(int id, long flowId)
+    public void FlowEnd(int id, long flowId, long session = 0)
     {
         if (!IsRunning) return;
         if (flowId == 0) return;
-        Write(id, TraceEventKind.FlowEnd, flowId, 0);
+        Write(id, TraceEventKind.FlowEnd, flowId, 0, session);
     }
 
     public long FlowStartNew(int id)
@@ -316,28 +341,26 @@ internal sealed class Profiler
 
     public FlowScope Flow(int id)
     {
-        if (!IsRunning)
-            return new FlowScope(id, 0, false, this);
-
-        var flowId = NewFlowId();
-        FlowStart(id, flowId);
-        return new FlowScope(id, flowId, true, this);
+        var session = SessionId;
+        var flowId = session == 0 ? 0 : NewFlowId();
+        if (session != 0)
+            Write(id, TraceEventKind.FlowStart, flowId, 0, session);
+        return new FlowScope(id, flowId, this, session);
     }
 
     public FlowHandle FlowStartNewHandle(int id)
     {
-        if (!IsRunning)
-            return new FlowHandle(id, 0, this);
-
-        var flowId = NewFlowId();
-        FlowStart(id, flowId);
-        return new FlowHandle(id, flowId, this);
+        var session = SessionId;
+        var flowId = session == 0 ? 0 : NewFlowId();
+        if (session != 0)
+            Write(id, TraceEventKind.FlowStart, flowId, 0, session);
+        return new FlowHandle(id, flowId, this, session);
     }
 
-    private void Write(int id, TraceEventKind kind, long flowId, long value)
+    private void Write(int id, TraceEventKind kind, long flowId, long value, long session = 0)
     {
         var state = _state;
-        if (state is null)
+        if (state is null || (session != 0 && state.Id != session))
             return;
 
         var filter = state.CategoryFilter;
@@ -348,6 +371,8 @@ internal sealed class Profiler
         if (writer is null || !writer.BelongsTo(state.Collector))
             writer = AcquireWriter(state);
 
+        if (flowId == 0 && kind is TraceEventKind.Begin or TraceEventKind.End)
+            value = state.Context.Current;
         writer.Write(id, kind, flowId, value);
     }
 

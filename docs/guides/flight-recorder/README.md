@@ -27,9 +27,7 @@ Tracer.Start(new SessionOptions
   snapshot is taken. A live thread that stops producing events keeps its last partial chunk.
   A thread that has exited does not: its chunk is sealed by a sweep that runs at most once
   per second (or once per window, if the window is shorter) and then expires like any other.
-- `MaxTotalChunks` never silences a thread. When every chunk belongs to a live thread, a new
-  thread still gets one and the session holds up to one chunk per live thread above the
-  limit; the surplus is evicted as soon as chunks fill.
+- When all chunks are active, a new writer drops events until a chunk can be reclaimed. Check `DroppedEvents` and size the limit for peak writer concurrency.
 
 ## Taking a snapshot
 

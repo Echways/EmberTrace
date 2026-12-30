@@ -18,11 +18,13 @@ public static class EmberTraceEndpointRouteBuilderExtensions
             .Value
             .Dump;
 
-        RequestDelegate handler = EmberTraceDumpEndpoint.HandleAsync;
-        var builder = endpoints.MapGet(options.Path, handler).WithDisplayName("EmberTrace dump");
+        var path = options.Path;
+        var policy = options.AuthorizationPolicy;
+        RequestDelegate handler = context => EmberTraceDumpEndpoint.HandleAsync(context, path, policy);
+        var builder = endpoints.MapGet(path, handler).WithDisplayName("EmberTrace dump");
 
-        if (!string.IsNullOrWhiteSpace(options.AuthorizationPolicy))
-            builder.RequireAuthorization(options.AuthorizationPolicy);
+        if (!string.IsNullOrWhiteSpace(policy))
+            builder.RequireAuthorization(policy);
 
         return builder;
     }

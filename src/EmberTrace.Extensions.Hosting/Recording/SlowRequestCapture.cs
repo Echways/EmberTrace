@@ -11,11 +11,13 @@ internal sealed class SlowRequestCapture(ILogger<SlowRequestCapture> logger, Tim
     private long _nextAllowedUtcTicks = long.MinValue;
     private Task _pending = Task.CompletedTask;
 
-    public Task? TryCapture(EmberTraceOptions options, string request, long startTimestamp, TimeSpan elapsed)
+    public Task? TryCapture(EmberTraceOptions options, string request, long startTimestamp, TimeSpan elapsed,
+        long? expectedSession = null)
     {
+        var sessionId = expectedSession ?? Tracer.Default.SessionId;
         var slow = options.SlowRequests;
 
-        if (!slow.Enabled || !Tracer.IsRunning || Interlocked.Exchange(ref _busy, 1) == 1)
+        if (!slow.Enabled || sessionId == 0 || Tracer.Default.SessionId != sessionId || Interlocked.Exchange(ref _busy, 1) == 1)
             return null;
 
         var now = time.GetUtcNow();
@@ -33,7 +35,7 @@ internal sealed class SlowRequestCapture(ILogger<SlowRequestCapture> logger, Tim
             DumpFileName.Create(options.Dump.FileNamePrefix, "slow", now, TraceFormat.FileExtension));
         var window = slow.Window;
 
-        var capture = Task.Run(() => Capture(window, startTimestamp, path, request, elapsed, previous));
+        var capture = Task.Run(() => Capture(window, startTimestamp, path, request, elapsed, previous, sessionId));
         Volatile.Write(ref _pending, capture);
         return capture;
     }
@@ -46,13 +48,13 @@ internal sealed class SlowRequestCapture(ILogger<SlowRequestCapture> logger, Tim
     }
 
     private void Capture(TimeSpan window, long startTimestamp, string path, string request, TimeSpan elapsed,
-        long previous)
+        long previous, long sessionId)
     {
         var written = false;
 
         try
         {
-            var session = Tracer.Snapshot(WindowFor(window, startTimestamp));
+            var session = Tracer.Default.Snapshot(WindowFor(window, startTimestamp), sessionId);
             if (session.EventCount > 0)
             {
                 TraceFormat.Write(session, path);

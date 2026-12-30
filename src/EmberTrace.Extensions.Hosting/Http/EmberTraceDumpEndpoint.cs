@@ -22,14 +22,29 @@ internal static class EmberTraceDumpEndpoint
         new("collapsed", "text/plain; charset=utf-8", ".folded", WriteCollapsed)
     ];
 
-    public static async Task HandleAsync(HttpContext context)
+    public static async Task HandleAsync(HttpContext context, string registeredPath, string? registeredPolicy)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var options = context.RequestServices
-            .GetRequiredService<IOptionsMonitor<EmberTraceOptions>>()
-            .CurrentValue
-            .Dump;
+        EmberTraceOptions current;
+        try
+        {
+            current = context.RequestServices.GetRequiredService<IOptionsMonitor<EmberTraceOptions>>().CurrentValue;
+        }
+        catch (Exception ex) when (ex is OptionsValidationException or InvalidOperationException or FormatException)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
+        var options = current.Dump;
+        if (!current.Enabled || options.Path != registeredPath || options.AuthorizationPolicy != registeredPolicy)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        context.Response.Headers.CacheControl = "no-store";
 
         if (!options.Enabled || !IsAllowedCaller(context, options))
         {

@@ -26,10 +26,21 @@ public sealed class EmberTraceMiddleware
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var options = _options.CurrentValue;
+        EmberTraceOptions options;
+        try
+        {
+            options = _options.CurrentValue;
+        }
+        catch (Exception ex) when (ex is OptionsValidationException or InvalidOperationException or FormatException)
+        {
+            await _next(context);
+            return;
+        }
+
+        var session = Tracer.Default.SessionId;
         var requests = options.Requests;
 
-        if (!requests.Enabled || !Tracer.IsRunning || IsIgnored(context.Request.Path, options))
+        if (!options.Enabled || !requests.Enabled || session == 0 || IsIgnored(context.Request.Path, options))
         {
             await _next(context);
             return;
@@ -51,7 +62,7 @@ public sealed class EmberTraceMiddleware
         }
         finally
         {
-            CaptureIfSlow(context, options, id, started);
+            CaptureIfSlow(context, options, id, started, session);
         }
     }
 
@@ -71,19 +82,24 @@ public sealed class EmberTraceMiddleware
         }
     }
 
-    private static void CaptureIfSlow(HttpContext context, EmberTraceOptions options, int id, long started)
+    private static void CaptureIfSlow(HttpContext context, EmberTraceOptions options, int id, long started, long session)
     {
         var elapsed = Stopwatch.GetElapsedTime(started);
         if (!options.SlowRequests.Enabled || elapsed < options.SlowRequests.Threshold)
             return;
 
         var request = HttpTraceIds.Provider.TryGet(id, out var meta) ? meta.Name : context.Request.Path.Value ?? "/";
-        context.RequestServices?.GetService<SlowRequestCapture>()?.TryCapture(options, request, started, elapsed);
+        context.RequestServices?.GetService<SlowRequestCapture>()?.TryCapture(options, request, started, elapsed, session);
     }
 
     private static int ResolveId(HttpContext context, EmberTraceRequestOptions requests)
     {
-        var method = context.Request.Method;
+        var method = context.Request.Method switch
+        {
+            "GET" or "POST" or "PUT" or "DELETE" or "PATCH" or "HEAD" or "OPTIONS" or "TRACE" or "CONNECT"
+                => context.Request.Method,
+            _ => "OTHER"
+        };
         var fallback = string.Concat("HTTP ", method);
 
         if (requests.UseRoutePattern

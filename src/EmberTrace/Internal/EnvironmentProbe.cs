@@ -107,7 +107,9 @@ internal static class EnvironmentProbe
         };
 
         foreach (var (name, value) in variables)
-            if (KnobPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            if (value is "0" or "1" && KnobPrefixes.Any(prefix =>
+                    name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                    IsBooleanKnob(name[prefix.Length..])))
                 values["env." + name] = value;
 
         Put(values, "cpu.governor", Read(reader, GovernorPath) ?? Normalize(reader.ReadPowerScheme()));
@@ -122,6 +124,12 @@ internal static class EnvironmentProbe
 
         return new TraceEnvironment(values);
     }
+
+    private static bool IsBooleanKnob(string name) =>
+        name.Equals("TieredPGO", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("TieredCompilation", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("gcServer", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("gcConcurrent", StringComparison.OrdinalIgnoreCase);
 
     private static string Knob(IReadOnlyDictionary<string, string> variables, string name, string appContextSwitch)
     {

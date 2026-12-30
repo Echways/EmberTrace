@@ -202,6 +202,8 @@ public readonly struct AsyncScope : IAsyncDisposable
 {
     private readonly int _id;
     private readonly long _scopeId;
+    private readonly long _session;
+    private readonly AsyncScopeContext? _context;
     private readonly long _parentScopeId;
     private readonly Profiler? _profiler;
     private readonly bool _restoresContext;
@@ -211,7 +213,8 @@ public readonly struct AsyncScope : IAsyncDisposable
         _id = id;
         _restoresContext = restoresContext;
 
-        if (!profiler.IsRunning)
+        var state = profiler.State;
+        if (state is null)
         {
             _profiler = null;
             _scopeId = 0;
@@ -220,21 +223,23 @@ public readonly struct AsyncScope : IAsyncDisposable
         }
 
         _profiler = profiler;
-        _parentScopeId = AsyncScopeContext.Current;
+        _session = state.Id;
+        _context = state.Context;
+        _parentScopeId = _context.Current;
         _scopeId = AsyncScopeContext.NewId();
 
-        profiler.BeginAsyncScope(id, _scopeId, _parentScopeId);
-        AsyncScopeContext.Set(_scopeId);
+        profiler.BeginAsyncScope(id, _scopeId, _parentScopeId, _session);
+        _context.Set(_scopeId);
     }
 
     public ValueTask DisposeAsync()
     {
         if (_profiler is not null)
         {
-            if (_restoresContext)
-                AsyncScopeContext.Set(_parentScopeId);
+            if (_restoresContext && _context!.Current == _scopeId)
+                _context.Set(_parentScopeId);
 
-            _profiler.EndAsyncScope(_id, _scopeId, _parentScopeId);
+            _profiler.EndAsyncScope(_id, _scopeId, _parentScopeId, _session);
         }
 
         return ValueTask.CompletedTask;

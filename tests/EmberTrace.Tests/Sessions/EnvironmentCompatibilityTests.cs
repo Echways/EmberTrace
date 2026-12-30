@@ -124,6 +124,8 @@ public class EnvironmentCompatibilityTests
     public void Probe_CollectsFixedKeysTagsAndDotnetVariables()
     {
         var reader = new FakeEnvironmentReader();
+        reader.Variables["DOTNET_API_KEY"] = "private";
+        reader.Variables["COMPlus_gcConcurrent"] = "private";
         reader.Variables["DOTNET_TieredPGO"] = "0";
         reader.Variables["COMPlus_gcServer"] = "1";
         reader.Variables["PATH"] = "/usr/bin";
@@ -140,6 +142,8 @@ public class EnvironmentCompatibilityTests
             Assert.IsTrue(values.ContainsKey(key), key);
         Assert.AreEqual("false", values["tiered.pgo"]);
         Assert.AreEqual("1", values["env.COMPlus_gcServer"]);
+        Assert.IsFalse(values.ContainsKey("env.DOTNET_API_KEY"));
+        Assert.IsFalse(values.ContainsKey("env.COMPlus_gcConcurrent"));
         Assert.AreEqual("0", values["env.DOTNET_TieredPGO"]);
         Assert.IsFalse(values.ContainsKey("env.PATH"));
         Assert.AreEqual("max 100000", values["cgroup.cpu.max"]);

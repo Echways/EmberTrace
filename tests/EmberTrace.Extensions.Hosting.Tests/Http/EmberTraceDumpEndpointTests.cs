@@ -17,6 +17,21 @@ public sealed class EmberTraceDumpEndpointTests
 {
     private const string Key = "0123456789abcdef01";
 
+    [TestMethod]
+    [DataRow("/previous", null)]
+    [DataRow("/embertrace/dump", "previous-policy")]
+    public async Task ChangedRouteOrPolicy_DisablesDump(string path, string? policy)
+    {
+        using var provider = Build(_ => { });
+        StartWithEvents(provider);
+        var context = Request(provider);
+
+        await EmberTraceDumpEndpoint.HandleAsync(context, path, policy);
+
+        Assert.AreEqual(StatusCodes.Status404NotFound, context.Response.StatusCode);
+        Assert.IsEmpty(BodyOf(context));
+    }
+
     [TestCleanup]
     public void Cleanup()
     {
@@ -59,7 +74,7 @@ public sealed class EmberTraceDumpEndpointTests
         if (providedKey is not null)
             context.Request.Headers[EmberTraceDumpOptions.ApiKeyHeader] = providedKey;
 
-        await EmberTraceDumpEndpoint.HandleAsync(context);
+        await EmberTraceDumpEndpoint.HandleAsync(context, "/embertrace/dump", null);
 
         Assert.AreEqual(expectedStatus, context.Response.StatusCode);
         Assert.AreEqual(expectedStatus == StatusCodes.Status200OK, BodyOf(context).Length > 0);
@@ -73,7 +88,7 @@ public sealed class EmberTraceDumpEndpointTests
         StartWithEvents(provider);
         var context = Request(provider);
 
-        await EmberTraceDumpEndpoint.HandleAsync(context);
+        await EmberTraceDumpEndpoint.HandleAsync(context, "/embertrace/dump", null);
 
         var body = BodyOf(context);
         var session = TraceFormat.Read(new MemoryStream(body));
@@ -98,7 +113,7 @@ public sealed class EmberTraceDumpEndpointTests
         StartWithEvents(provider);
         var context = Request(provider, query);
 
-        await EmberTraceDumpEndpoint.HandleAsync(context);
+        await EmberTraceDumpEndpoint.HandleAsync(context, "/embertrace/dump", null);
 
         Assert.AreEqual("application/json", context.Response.ContentType);
         StringAssert.EndsWith(context.Response.Headers.ContentDisposition.ToString(), ".json\"");
@@ -120,7 +135,7 @@ public sealed class EmberTraceDumpEndpointTests
 
         var context = Request(provider, "?format=collapsed");
 
-        await EmberTraceDumpEndpoint.HandleAsync(context);
+        await EmberTraceDumpEndpoint.HandleAsync(context, "/embertrace/dump", null);
 
         Assert.AreEqual("text/plain; charset=utf-8", context.Response.ContentType);
         StringAssert.EndsWith(context.Response.Headers.ContentDisposition.ToString(), ".folded\"");
@@ -135,7 +150,7 @@ public sealed class EmberTraceDumpEndpointTests
         StartWithEvents(provider);
         var context = Request(provider, "?format=parquet");
 
-        await EmberTraceDumpEndpoint.HandleAsync(context);
+        await EmberTraceDumpEndpoint.HandleAsync(context, "/embertrace/dump", null);
 
         Assert.AreEqual(StatusCodes.Status400BadRequest, context.Response.StatusCode);
     }
@@ -146,7 +161,7 @@ public sealed class EmberTraceDumpEndpointTests
         using var provider = Build(_ => { });
         var context = Request(provider);
 
-        await EmberTraceDumpEndpoint.HandleAsync(context);
+        await EmberTraceDumpEndpoint.HandleAsync(context, "/embertrace/dump", null);
 
         Assert.AreEqual(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
     }

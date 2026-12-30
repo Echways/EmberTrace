@@ -41,7 +41,8 @@ public class DeadWriterReclaimTests
         var collector = Collectors.Create(OverflowPolicy.DropOldest, capacity: 16,
             retention: TimeSpan.FromSeconds(1), clock: () => now);
 
-        RunToCompletion(() => new ThreadWriter(collector, default, 1));
+        RunToCompletion(() => new ThreadWriter(collector, default, 1)
+            .Write(FinishedId, TraceEventKind.Instant, 0, 0));
 
         collector.BeginSnapshot();
         collector.EndSnapshot();
@@ -130,15 +131,15 @@ public class DeadWriterReclaimTests
     }
 
     [TestMethod]
-    public void DropOldest_WhenEveryChunkIsHeldByALiveWriter_GrowsPastTheLimitAndShrinksBack()
+    public void DropOldest_WhenEveryChunkIsHeldByALiveWriter_RefusesUntilSpaceIsAvailable()
     {
         var collector = Collectors.Create(OverflowPolicy.DropOldest, maxChunks: 2, capacity: 8);
 
         Assert.IsTrue(collector.TryRentChunk(out var first));
         Assert.IsTrue(collector.TryRentChunk(out var second));
-        Assert.IsTrue(collector.TryRentChunk(out _));
+        Assert.IsFalse(collector.TryRentChunk(out _));
 
-        Assert.HasCount(3, collector.Chunks);
+        Assert.HasCount(2, collector.Chunks);
         Assert.IsFalse(collector.WasOverflow);
         Assert.AreEqual(0L, collector.DroppedChunks);
 
@@ -148,7 +149,7 @@ public class DeadWriterReclaimTests
         Assert.IsTrue(collector.TryRentChunk(out _));
 
         Assert.HasCount(2, collector.Chunks);
-        Assert.AreEqual(2L, collector.DroppedChunks);
+        Assert.AreEqual(1L, collector.DroppedChunks);
         Assert.IsTrue(collector.WasOverflow);
     }
 

@@ -7,6 +7,16 @@ namespace EmberTrace.Tests.Buffering;
 public class OverflowPolicyTests
 {
     [TestMethod]
+    [DataRow(OverflowPolicy.DropOldest)]
+    [DataRow(OverflowPolicy.DropNew)]
+    public void ParallelRent_DoesNotExceedActiveChunkLimit(OverflowPolicy policy)
+    {
+        var collector = Collectors.Create(policy, maxChunks: 3);
+        Parallel.For(0, 100, i => collector.TryRentChunk(out _));
+        Assert.HasCount(3, collector.Chunks);
+    }
+
+    [TestMethod]
     [DataRow(OverflowPolicy.DropNew, false, 2L)]
     [DataRow(OverflowPolicy.DropOldest, false, 2L)]
     [DataRow(OverflowPolicy.StopSession, true, 1L)]

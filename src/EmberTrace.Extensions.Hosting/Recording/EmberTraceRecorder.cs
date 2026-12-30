@@ -9,7 +9,8 @@ public sealed class EmberTraceRecorder
 {
     private readonly ILogger<EmberTraceRecorder> _logger;
     private readonly EmberTraceOptions _options;
-    private int _owned;
+    private readonly object _lifetime = new();
+    private long _owned;
 
     public EmberTraceRecorder(IOptions<EmberTraceOptions> options, ILogger<EmberTraceRecorder> logger)
     {
@@ -23,7 +24,14 @@ public sealed class EmberTraceRecorder
 
     public bool IsRunning => Tracer.IsRunning;
 
-    public bool OwnsSession => Volatile.Read(ref _owned) == 1;
+    public bool OwnsSession
+    {
+        get
+        {
+            var id = Volatile.Read(ref _owned);
+            return id != 0 && id == Tracer.Default.SessionId;
+        }
+    }
 
     public bool TryStart()
     {
@@ -39,16 +47,13 @@ public sealed class EmberTraceRecorder
             return false;
         }
 
-        if (Interlocked.Exchange(ref _owned, 1) == 1)
-            return false;
-
         try
         {
-            Tracer.Start(SessionOptionsFactory.Create(_options));
+            lock (_lifetime)
+                Volatile.Write(ref _owned, Tracer.Default.Start(SessionOptionsFactory.Create(_options)));
         }
         catch (InvalidOperationException)
         {
-            Volatile.Write(ref _owned, 0);
             _logger.LogWarning("EmberTrace could not start: a session was started concurrently.");
             return false;
         }
@@ -64,10 +69,15 @@ public sealed class EmberTraceRecorder
 
     public TraceSession? TryStop()
     {
-        if (Interlocked.Exchange(ref _owned, 0) == 0)
-            return null;
+        TraceSession? session;
+        lock (_lifetime)
+        {
+            var id = Interlocked.Exchange(ref _owned, 0);
+            session = id == 0 ? null : Tracer.Default.TryStop(id);
+        }
 
-        var session = Tracer.Stop();
+        if (session is null)
+            return null;
 
         _logger.LogInformation(
             "EmberTrace session stopped: {EventCount} events, {DroppedEvents} dropped.",

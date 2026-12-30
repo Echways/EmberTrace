@@ -8,6 +8,16 @@ namespace EmberTrace.Tests.Buffering;
 public class ThreadWriterSamplingTests
 {
     [TestMethod]
+    public void SamplingPeriodOf127_DoesNotKeepEveryFirstEvent()
+    {
+        var session = Record(new SessionOptions { SampleEveryNGlobal = 127 },
+            s => RunOnThreads(16, () => s.Instant(42)));
+
+        Assert.AreEqual(1L, session.EventCount);
+        Assert.AreEqual(15L, session.SampledOutEvents);
+    }
+
+    [TestMethod]
     [DataRow(0, 20, 20, 0)]
     [DataRow(1, 9, 9, 0)]
     [DataRow(2, 8, 4, 4)]
@@ -153,7 +163,7 @@ public class ThreadWriterSamplingTests
     }
 
     [TestMethod]
-    public void GlobalEveryN_ManyEventsPerThread_KeepsTheGlobalRatioWithinOneTicketBlockPerThread()
+    public void GlobalEveryN_ManyEventsPerThread_KeepsTheExactGlobalRatio()
     {
         const int everyN = 10;
         const int threads = 8;
@@ -167,10 +177,7 @@ public class ThreadWriterSamplingTests
             }));
 
         var expected = threads * perThread / everyN;
-        var slack = threads * SampleTicketPool.BlockSize / everyN;
-
-        Assert.IsGreaterThanOrEqualTo(expected - slack, session.EventCount);
-        Assert.IsLessThanOrEqualTo(expected + slack, session.EventCount);
+        Assert.AreEqual(expected, session.EventCount);
         Assert.AreEqual(threads * perThread - session.EventCount, session.SampledOutEvents);
     }
 
