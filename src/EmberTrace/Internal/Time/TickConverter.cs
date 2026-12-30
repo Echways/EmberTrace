@@ -21,6 +21,11 @@ internal readonly struct TickConverter
         return ticks * 1000.0 / _frequency;
     }
 
+    public double ToMs(Int128 ticks)
+    {
+        return (double)ticks * 1000.0 / _frequency;
+    }
+
     public double ToUs(long ticks)
     {
         return ticks * 1_000_000.0 / _frequency;

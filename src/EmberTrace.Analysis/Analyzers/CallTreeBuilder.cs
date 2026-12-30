@@ -208,8 +208,8 @@ internal static class CallTreeBuilder
         public Dictionary<int, MutableNode>? Children;
         public CallTreeNode? Frozen;
         public long Count;
-        public long ExclusiveTicks;
-        public long InclusiveTicks;
+        public Int128 ExclusiveTicks;
+        public Int128 InclusiveTicks;
 
         public MutableNode(int id)
         {
@@ -237,7 +237,7 @@ internal static class CallTreeBuilder
         }
 
         public MutableNode Node { get; }
-        public long ChildTicks { get; set; }
+        public Int128 ChildTicks { get; set; }
     }
 
     private sealed class HotAgg(long timestampFrequency)
@@ -245,7 +245,7 @@ internal static class CallTreeBuilder
         public readonly DurationHistogram Histogram = new(timestampFrequency);
         public readonly SampleBuffer Samples = new(SampleBuffer.DefaultLimit);
         public long Count;
-        public long ExclusiveTicks;
-        public long InclusiveTicks;
+        public Int128 ExclusiveTicks;
+        public Int128 InclusiveTicks;
     }
 }
