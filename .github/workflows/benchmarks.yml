@@ -61,11 +61,12 @@ jobs:
             -c Release --no-restore
 
       - name: Run
+        working-directory: benchmarks/EmberTrace.Benchmarks
         run: |
-          dotnet run --project benchmarks/EmberTrace.Benchmarks/EmberTrace.Benchmarks.csproj \
+          dotnet run --project EmberTrace.Benchmarks.csproj \
             -c Release --no-build \
             -- --filter "$BDN_FILTER" --job "$BDN_JOB" \
-            --exporters json github --artifacts artifacts/benchmarks
+            --exporters json github --artifacts "$GITHUB_WORKSPACE/artifacts/benchmarks"
 
       - name: Compare with baseline
         run: |
