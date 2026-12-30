@@ -9,6 +9,30 @@ public class RunSetComparisonTests
     private const int Scope = 1;
 
     [TestMethod]
+    public void Compare_UnequalRoundSizes_IsInvariantToRunPermutation()
+    {
+        var armA = Arm("A", 1_000, rounds: 2, processesPerRound: 3)
+            .Skip(1)
+            .ToArray();
+        var armB = Arm("B", 1_100, rounds: 4, processesPerRound: 2)
+            .Skip(1)
+            .ToArray();
+
+        var expected = Compare(armA, armB, new ComparisonOptions { BootstrapIterations = 101 }).Scopes.Single();
+
+        var shuffledA = armA
+            .Reverse()
+            .ToArray();
+        var shuffledB = armB
+            .Reverse()
+            .ToArray();
+
+        var actual = Compare(shuffledA, shuffledB, new ComparisonOptions { BootstrapIterations = 101 }).Scopes.Single();
+
+        Assert.AreEqual(expected, actual);
+    }
+
+    [TestMethod]
     [DataRow(19_000, ScopeChange.Unchanged)]
     [DataRow(21_000, ScopeChange.Unchanged)]
     [DataRow(18_999, ScopeChange.Improved)]
