@@ -6,6 +6,22 @@ namespace EmberTrace.Tests.Analysis;
 public class DurationHistogramTests
 {
     [TestMethod]
+    public void SparseBuckets_PreserveEarlierCountsWhenExpandingInBothDirections()
+    {
+        var histogram = new DurationHistogram();
+        histogram.Add(1025);
+        histogram.Add(1024);
+        Assert.AreEqual(1025L, histogram.PercentileTicks(50));
+
+        histogram.Add(long.MaxValue);
+        histogram.Add(0);
+        histogram.Add(1026);
+        Assert.AreEqual(0L, histogram.PercentileTicks(20));
+        Assert.AreEqual(1027L, histogram.PercentileTicks(80));
+        Assert.AreEqual(long.MaxValue, histogram.PercentileTicks(100));
+    }
+
+    [TestMethod]
     public void Empty_ReportsZeroForEverything()
     {
         var histogram = new DurationHistogram();

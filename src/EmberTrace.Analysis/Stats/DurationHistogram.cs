@@ -13,7 +13,8 @@ public sealed class DurationHistogram
 
     internal const int BucketCount = SubBucketCount + (MaxMagnitude - MinMagnitude + 1) * BucketsPerMagnitude;
 
-    private int[] _counts = Array.Empty<int>();
+    private const int PageSize = 128;
+    private long[]?[]? _pages;
 
     public DurationHistogram()
     {
@@ -37,10 +38,21 @@ public sealed class DurationHistogram
             throw new ArgumentOutOfRangeException(nameof(ticks), ticks, "Duration ticks must not be negative.");
 
         var index = BucketIndexOf(ticks);
-        if (index >= _counts.Length)
-            Grow(index);
-
-        _counts[index]++;
+        // Keep a single occupied bucket implicit, even for very large durations.
+        if (_pages is not null)
+        {
+            Increment(index, 1);
+        }
+        else if (Count != 0 && ticks != MinTicks)
+        {
+            var first = BucketIndexOf(MinTicks);
+            if (first != index)
+            {
+                _pages = new long[BucketCount / PageSize][];
+                Increment(first, Count);
+                Increment(index, 1);
+            }
+        }
 
         if (Count == 0 || ticks < MinTicks) MinTicks = ticks;
         if (Count == 0 || ticks > MaxTicks) MaxTicks = ticks;
@@ -60,12 +72,22 @@ public sealed class DurationHistogram
         if (rank < 1)
             rank = 1;
 
+        if (_pages is null)
+            return MaxTicks;
+
         long seen = 0;
-        for (var i = 0; i < _counts.Length; i++)
+        for (var pageIndex = 0; pageIndex < _pages.Length; pageIndex++)
         {
-            seen += _counts[i];
-            if (seen >= rank)
-                return Math.Min(UpperBoundOf(i), MaxTicks);
+            var page = _pages[pageIndex];
+            if (page is null)
+                continue;
+
+            for (var i = 0; i < page.Length; i++)
+            {
+                seen += page[i];
+                if (seen >= rank)
+                    return Math.Min(UpperBoundOf(pageIndex * PageSize + i), MaxTicks);
+            }
         }
 
         return MaxTicks;
@@ -106,15 +128,9 @@ public sealed class DurationHistogram
         return lower + (1L << shift) - 1;
     }
 
-    private void Grow(int index)
+    private void Increment(int index, long count)
     {
-        var size = Math.Max(64, _counts.Length);
-        while (size <= index)
-            size *= 2;
-
-        if (size > BucketCount)
-            size = BucketCount;
-
-        Array.Resize(ref _counts, size);
+        var page = _pages![index / PageSize] ??= new long[PageSize];
+        page[index % PageSize] += count;
     }
 }
