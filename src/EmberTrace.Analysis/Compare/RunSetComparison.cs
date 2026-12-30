@@ -124,14 +124,21 @@ public sealed class RunSetComparison
         ComparisonOptions options,
         string? environmentReason)
     {
+        string? name = null;
+        var conflictingNames = false;
         var rowsA = Rows(a, id);
         var rowsB = Rows(b, id);
-        var name = NameOf(id, a.Concat(b).Select(r => r.Run));
 
         ScopeVerdict Inconclusive(string reason, double change = 0, double low = 0, double high = 0, double p = 1)
         {
             return new ScopeVerdict(id, name, ScopeChange.Inconclusive, change, low, high, p, rowsA.Count, rowsB.Count,
                 reason);
+        }
+
+        if (conflictingNames)
+        {
+            name = null;
+            return Inconclusive("conflicting scope names for the same ID");
         }
 
         if (rowsA.Count == 0)
@@ -183,8 +190,18 @@ public sealed class RunSetComparison
         {
             var rows = new List<(int, double, TraceIdStats)>();
             foreach (var run in runs)
-                if (run.ById.TryGetValue(scope, out var row))
-                    rows.Add((run.Run.Round, options.Statistic == Statistic.Median ? row.P50Ms : row.AverageMs, row));
+            {
+                if (!run.ById.TryGetValue(scope, out var row))
+                    continue;
+
+                rows.Add((run.Run.Round, options.Statistic == Statistic.Median ? row.P50Ms : row.AverageMs, row));
+                if (run.Run.Metadata is { } metadata && metadata.TryGet(scope, out var meta)
+                    && !string.IsNullOrWhiteSpace(meta.Name))
+                {
+                    name ??= meta.Name;
+                    conflictingNames |= name != meta.Name;
+                }
+            }
 
             return rows;
         }
@@ -207,15 +224,6 @@ public sealed class RunSetComparison
             .OrderBy(g => g.Key)
             .Select(g => (IReadOnlyList<double>)g.Select(r => r.Value).Order().ToList())
             .ToList();
-    }
-
-    private static string? NameOf(int id, IEnumerable<TraceRun> runs)
-    {
-        foreach (var run in runs)
-            if (run.Metadata is { } metadata && metadata.TryGet(id, out var meta))
-                return meta.Name;
-
-        return null;
     }
 
     private sealed class IndexedRun(TraceRun run)
