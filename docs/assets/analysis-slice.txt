@@ -1,9 +1,9 @@
 Summary
-Started: 2026-10-04T12:00:31.8426356+00:00
-Duration: 106.449 ms
+Started: 2026-12-30T11:07:39.9437551+00:00
+Duration: 79.851 ms
 Events: 100
 ScopeEvents: 100
-Threads: 1
+Threads: 2
 DroppedEvents: 0
 DroppedChunks: 0
 SampledOut: 0
@@ -12,26 +12,27 @@ UnmatchedEnd: 0
 MismatchedEnd: 0
 
 Hotspots (by inclusive)
-Id    Name     Category  Count  Incl ms  Excl ms  Excl%  p50 ms  p95 ms  p99 ms
---    ----     --------  -----  -------  -------  -----  ------  ------  ------
-1000  App      App       1      80.630   0.051    0.05   80.630  80.630  80.630
-2300  Sort     CPU       24     73.669   73.669   69.21  3.015   4.981   5.003 
-2200  IoWait   IO        1      25.235   25.235   23.71  25.235  25.235  25.235
-2100  CpuWork  CPU       24     6.910    6.910    6.49   0.287   0.434   0.450 
+Id    Name      Category  Count  Incl ms  Excl ms  Excl%  p25 ms  p50 ms  p75 ms  p95 ms  p99 ms
+--    ----      --------  -----  -------  -------  -----  ------  ------  ------  ------  ------
+1000  App       App       1      48.358   0.038    0.05   48.358  48.358  48.358  48.358  48.358
+2300  Sort*     CPU       24     41.551   41.551   52.04  0.730   1.024   1.546   6.210   7.126
+2200  IoWait    IO        1      30.581   30.581   38.30  30.581  30.581  30.581  30.581  30.581
+2100  CpuWork*  CPU       24     6.768    6.768    8.48   0.163   0.254   0.328   0.398   0.930
+* median unreliable: bimodal, or the mean differs from the median by more than 25%
 
 Categories (by inclusive)
 Category  Count  Incl ms  Excl ms  Excl%
 --------  -----  -------  -------  -----
-App       1      80.630   0.051    0.05 
-CPU       48     80.579   80.579   75.70
-IO        1      25.235   25.235   23.71
+App       1      48.358   0.038    0.05
+CPU       48     48.319   48.319   60.51
+IO        1      30.581   30.581   38.30
 
 Call trees
 
-Thread 6 (.NET TP Worker)
+Thread 5 (.NET TP Worker)
 Id      Name     Category  Count  Incl ms  Excl ms
 --      ----     --------  -----  -------  -------
-1000    App      App       1      80.630   0.051  
-  2300  Sort     CPU       24     73.669   73.669 
-  2100  CpuWork  CPU       24     6.910    6.910  
-2200    IoWait   IO        1      25.235   25.235 
+1000    App      App       1      48.358   0.038
+  2300  Sort     CPU       24     41.551   41.551
+  2100  CpuWork  CPU       24     6.768    6.768
+2200    IoWait   IO        1      30.581   30.581
