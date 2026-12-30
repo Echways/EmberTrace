@@ -23,6 +23,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="EmberTrace.Tests"/>
         <InternalsVisibleTo Include="EmberTrace.Export"/>
+        <InternalsVisibleTo Include="EmberTrace.Extensions.Hosting"/>
         <InternalsVisibleTo Include="EmberTrace.ReportText"/>
         <InternalsVisibleTo Include="EmberTrace.OpenTelemetry"/>
         <InternalsVisibleTo Include="EmberTrace.Analysis"/>

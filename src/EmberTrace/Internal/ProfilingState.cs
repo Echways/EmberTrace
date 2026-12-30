@@ -34,6 +34,7 @@ internal sealed class ProfilingState
         collector.WriterRetired = Forget;
     }
 
+    public AsyncScopeContext Context { get; } = new();
     public long Id { get; } = Interlocked.Increment(ref _nextId);
     public SessionOptions Options { get; }
     public TraceEnvironment? Environment { get; }

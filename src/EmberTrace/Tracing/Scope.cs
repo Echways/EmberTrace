@@ -3,19 +3,18 @@ namespace EmberTrace.Tracing;
 public readonly ref struct Scope
 {
     private readonly int _id;
-    private readonly bool _active;
+    private readonly long _session;
     private readonly Profiler? _profiler;
 
-    internal Scope(int id, Profiler? profiler, bool active)
+    internal Scope(int id, Profiler? profiler, long session)
     {
         _id = id;
         _profiler = profiler;
-        _active = active;
+        _session = session;
     }
 
     public void Dispose()
     {
-        if (_active)
-            _profiler?.EndScope(_id);
+        _profiler?.EndScope(_id, _session);
     }
 }
