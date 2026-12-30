@@ -192,7 +192,9 @@ public class SnapshotBuilderTests
 
         var owner = new LinkedList<Chunk>();
         owner.AddLast(full.Node);
-        var handedOver = SnapshotBuilder.HandOver([full, partial, new Chunk(4)]);
+        owner.AddLast(partial.Node);
+        owner.AddLast(new Chunk(4).Node);
+        var handedOver = SnapshotBuilder.HandOver(owner.ToArray());
         Assert.IsNull(full.Node.List);
 
         Assert.HasCount(2, handedOver);
