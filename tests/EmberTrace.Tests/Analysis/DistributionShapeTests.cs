@@ -4,6 +4,21 @@ namespace EmberTrace.Tests.Analysis;
 public class DistributionShapeTests
 {
     [TestMethod]
+    public void BimodalityCoefficientAndIsBimodal_AreTranslationInvariant()
+    {
+        var original = Enumerable.Repeat(0L, 32)
+            .Concat(Enumerable.Repeat(1L, 32))
+            .ToArray();
+        var shifted = original.Select(value => value + (1L << 53)).ToArray();
+
+        var originalShape = Analyze(original).Shape!;
+        var shiftedShape = Analyze(shifted).Shape!;
+
+        Assert.AreEqual(originalShape.BimodalityCoefficient, shiftedShape.BimodalityCoefficient, 1e-12);
+        Assert.AreEqual(originalShape.IsBimodal, shiftedShape.IsBimodal);
+    }
+
+    [TestMethod]
     public void Shape_TwoClusters_IsBimodal()
     {
         var random = new Random(3);
