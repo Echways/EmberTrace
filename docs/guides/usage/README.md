@@ -72,9 +72,9 @@ Do not call `Tracer.Id` on every scope: it hashes the string and looks the name 
 once, in a `static readonly` field, and pass it to `Tracer.Scope`:
 
 ```csharp
-private static readonly TraceName Request = new("MySubsystem.Request");
+private static readonly TraceName RequestTrace = new("MySubsystem.Request");
 
-using var _ = Tracer.Scope(Request);
+using var _ = Tracer.Scope(RequestTrace);
 ```
 
 You can hash categories the same way:
@@ -117,7 +117,7 @@ After stopping a session:
 | ------ | ------- |
 | `session.EventCount` | The total number of events. |
 | `session.EnumerateEvents()` | Raw events, for custom tooling. |
-| `session.EnumerateEventsSorted()` | Events in a stable order: timestamp, thread, sequence. |
+| `session.EnumerateEventsSorted()` | Events in a stable order: timestamp, track, sequence. |
 | `session.Process()` | Aggregates for reports and analytics. |
 
 ```csharp
@@ -140,12 +140,7 @@ In this mode, `Tracer.Id("Name")` automatically registers a name with category `
 
 ## Measuring short operations
 
-A scope has a fixed cost. On the machine used for these figures (`ScopeBenchmarks`, short job on Linux) opening and
-closing one takes about 157 ns, against about 61 ns for two `Stopwatch.GetTimestamp()` calls, and `Tracer.Id(...)` on
-every call adds about 93 ns more (use a `TraceName`, see above). Run `ScopeBenchmarks` for your own numbers.
-
-For an operation that takes microseconds, one scope per call mostly measures the scope. Wrap a batch instead and divide
-by its size:
+Measure overhead on the target hardware. For example, a 50 ns scope adds about 5% to a 1 µs operation. Compare runs with recording on and off. For short operations, instrument a whole batch.
 
 ```csharp
 private static readonly TraceName ParseBatch = new("Parse.Batch");
@@ -157,9 +152,7 @@ using (Tracer.Scope(ParseBatch))
 }
 ```
 
-The per-item time is `AverageMs / items.Length` of that scope. As a rule, a scope shorter than 20 times its own
-overhead should be measured as a batch. `OverheadCalibration.Measure()` runs a private session and returns the cost on
-the current machine:
+For equal batch sizes, use `AverageMs / items.Length`. For varying sizes, divide total duration by the total number of items. Use a separate calibration session to estimate scope cost.
 
 ```csharp
 var overhead = OverheadCalibration.Measure();

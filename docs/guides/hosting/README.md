@@ -117,10 +117,10 @@ The flow id is published on the request:
 ```csharp
 using EmberTrace.Extensions.Hosting.Http;
 
-app.MapGet("/orders/{id:int}", (int id, HttpContext context) =>
+app.MapGet("/orders/{id:int}", async (int id, HttpContext context) =>
 {
     var flowId = context.GetEmberTraceFlowId();
-    _ = Task.Run(() =>
+    await Task.Run(() =>
     {
         Tracer.FlowStep(Tracer.Id("Orders.Background"), flowId);
     });
@@ -152,10 +152,7 @@ Status codes: `404` when disabled or when the caller fails the loopback restrict
 does not advertise itself; `401` on a missing or wrong key; `503` when no session is running; `400`
 for an unknown `format`.
 
-`RestrictToLoopback` also rejects requests that still carry an `X-Forwarded-For` or `Forwarded`
-header: behind a reverse proxy on the same host every request comes from `127.0.0.1`, so the socket
-address alone proves nothing. Run `app.UseForwardedHeaders()` before the endpoint so the proxy's
-headers are consumed, or protect the endpoint with `ApiKey` or `AuthorizationPolicy` instead.
+Behind a reverse proxy the socket address can identify the proxy itself. Configure trusted proxies and process `X-Forwarded-For` before the dump route. With `RestrictToLoopback`, any remaining `Forwarded` or `X-Forwarded-For` header blocks the request. Require a key or authorization policy for remote access. Changing `Path` or `AuthorizationPolicy` disables the route with 404 until restart.
 
 To sit behind your own authentication instead:
 
@@ -170,7 +167,7 @@ would be.
 
 With `SlowRequests:Enabled`, a request that runs longer than `Threshold` makes EmberTrace write a snapshot of the
 flight recorder to `Directory` as `{prefix}-slow-{timestamp}.ember`. The snapshot covers the last `Window`, stretched
-when needed so that the slow request is in it from its first event; a `Window` of zero takes the whole buffer.
+when needed to reach the request start. A zero `Window` takes the whole buffer. Evicted or sampled-out events cannot be recovered.
 Requests that throw count too. A written capture opens a `Cooldown` of at least one millisecond during which further
 slow requests are ignored, so a latency incident produces one file, not thousands; a capture that found nothing to
 write, or failed, does not open one. Captures run on the thread pool one at a time: the slow request is not delayed

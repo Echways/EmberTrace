@@ -72,9 +72,9 @@ using var _ = Tracer.Scope(id);
 один раз, в `static readonly` поле, и передавайте его в `Tracer.Scope`:
 
 ```csharp
-private static readonly TraceName Request = new("MySubsystem.Request");
+private static readonly TraceName RequestTrace = new("MySubsystem.Request");
 
-using var _ = Tracer.Scope(Request);
+using var _ = Tracer.Scope(RequestTrace);
 ```
 
 Категорию можно хешировать так же:
@@ -140,13 +140,7 @@ var meta = Tracer.CreateMetadata();
 
 ## Измерение коротких операций
 
-Scope имеет фиксированную цену. На машине, с которой сняты эти цифры (`ScopeBenchmarks`, короткий джоб на Linux),
-открытие и закрытие одного занимает около 157 нс против около 61 нс на два вызова `Stopwatch.GetTimestamp()`, а
-`Tracer.Id(...)` на каждом вызове добавляет ещё около 93 нс (используйте `TraceName`, см. выше). Запустите
-`ScopeBenchmarks`, чтобы получить свои числа.
-
-Для операции в единицы микросекунд scope на каждый вызов измеряет в основном сам scope. Оберни пачку и раздели на её
-размер:
+Измеряйте накладные расходы на том же оборудовании, где выполняется исследуемый код. Например, если область стоит 50 нс, для операции длиной 1 мкс добавка составит около 5%. Сравните результаты с записью и без неё. Для коротких операций можно измерять целую пачку.
 
 ```csharp
 private static readonly TraceName ParseBatch = new("Parse.Batch");
@@ -158,9 +152,7 @@ using (Tracer.Scope(ParseBatch))
 }
 ```
 
-Время на элемент — это `AverageMs / items.Length` этого scope'а. Как правило, scope короче 20 собственных накладных
-расходов нужно измерять пачкой. `OverheadCalibration.Measure()` запускает отдельную сессию и возвращает цену на текущей
-машине:
+Для пачек одинаковой длины время на элемент равно `AverageMs / items.Length`. При разных размерах делите суммарную длительность на общее число элементов. Для оценки стоимости области используйте отдельную калибровочную сессию.
 
 ```csharp
 var overhead = OverheadCalibration.Measure();

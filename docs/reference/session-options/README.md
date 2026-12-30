@@ -23,7 +23,7 @@ Tracer.Start(new SessionOptions
 | `ChunkCapacity` | `4_096` | Events per chunk, at least `1_024`. An event is 32 bytes, so a chunk is `ChunkCapacity × 32` bytes: 128 KB by default. Every thread that writes holds at least one chunk. |
 | `OverflowPolicy` | `DropNew` | What happens when a limit is reached: `DropNew` drops new events, `DropOldest` overwrites the oldest chunks, `StopSession` stops the session. |
 | `MaxTotalEvents` | `0` | Event limit per session. `0` means unlimited. |
-| `MaxTotalChunks` | `0` | Chunk limit. `0` means unlimited. With `DropOldest` it applies to finished chunks: chunks of exited threads are reclaimed and a live thread is never refused a buffer, so the session may hold up to one chunk per live thread above the limit. |
+| `MaxTotalChunks` | `0` | Recording chunk limit. Zero leaves it unspecified. Even `DropOldest` drops a new event when every chunk is active. |
 | `MaxRetentionWindow` | `TimeSpan.Zero` | Keep only the last N of wall-clock time; zero is off. Requires `OverflowPolicy.DropOldest` and must not exceed one day, otherwise `Tracer.Start` throws. Enforced on chunk rotation and on snapshot, never on chunks a writer still owns. See [Flight recorder](../../guides/flight-recorder/README.md). |
 
 ## Filtering and sampling
@@ -36,7 +36,7 @@ Tracer.Start(new SessionOptions
 | `SampleEveryNById` | none | A dictionary `{ id -> everyN }` for targeted sampling. |
 | `MaxEventsPerSecond` | `0` | Events-per-second cap per writer thread. `0` means unlimited. |
 
-Sampling counters are shared by the whole session, not by thread. Writer threads reserve tickets from one global sequence in blocks of 127, so the kept share stays `1/N` no matter how many threads produce events, and short-lived threads do not keep their first event unconditionally. The block size is coprime with any practical `everyN`, which keeps the block boundaries from lining up with the sampling period.
+Writers share a counter. For period N, events 1, N+1, 2N+1 and so on pass sampling. Each configured id has its own counter. Sampling individual events can separate scope boundaries. At high write rates the shared counter can cause contention across cores.
 
 `MaxEventsPerSecond`, unlike sampling, is enforced per writer thread: the effective ceiling for the process is `MaxEventsPerSecond` × the number of threads that write events.
 
@@ -77,4 +77,4 @@ Runtime counters bypass `EnabledCategoryIds` and `DisabledCategoryIds`.
 | `OnOverflow` | Once, on the first overflow. |
 | `OnMismatchedEnd` | When `Analyze` or `Process` detects a mismatched end. |
 
-`OnOverflow` never runs on the thread that recorded the overflowing event: it is queued to the thread pool, so it is safe to trace, lock, or call `Stop()` from inside it. In exchange, delivery is asynchronous and not guaranteed to be timely. The handler may still be pending when `Stop()` returns, and it may not run at all if the process exits first. Use `TraceSession.WasOverflow` when you need a definitive answer after the session ends. Exceptions thrown by the handler are swallowed.
+`OnOverflow` is queued to the thread pool. It may run after a session change, so avoid calling global `Stop()` in the callback. Delivery before process exit is not guaranteed. Handler exceptions are suppressed. Check `TraceSession.WasOverflow`.

@@ -15,14 +15,18 @@
 
 ```csharp
 var flow = Tracer.FlowStartNewHandle(Ids.JobFlow);
+try
+{
+    flow.Step();
+    DoWork();
 
-flow.Step();
-DoWork();
-
-await Task.Delay(10);
-flow.Step();
-
-flow.End();
+    await Task.Delay(10);
+    flow.Step();
+}
+finally
+{
+    flow.End();
+}
 ```
 
 `FlowHandle` удобен, когда нужно держать один объект-цепочку и добавлять шаги по мере выполнения.
@@ -45,10 +49,16 @@ flow.Step();
 var flowId = Tracer.NewFlowId();
 
 Tracer.FlowStart(Ids.JobFlow, flowId);
-Stage();
-Tracer.FlowStep(Ids.JobFlow, flowId);
-Stage();
-Tracer.FlowEnd(Ids.JobFlow, flowId);
+try
+{
+    Stage();
+    Tracer.FlowStep(Ids.JobFlow, flowId);
+    Stage();
+}
+finally
+{
+    Tracer.FlowEnd(Ids.JobFlow, flowId);
+}
 ```
 
 ## Activity.Current

@@ -54,23 +54,31 @@ static async Task RunScenarios(string[] args, List<Scenario> scenarios)
 {
     Console.WriteLine("== EmberTrace.DocScreenshots ==");
 
-    if (args.Any(a => string.Equals(a, "--list", StringComparison.OrdinalIgnoreCase)))
+    if (args.Length == 1 && string.Equals(args[0], "--list", StringComparison.OrdinalIgnoreCase))
     {
         foreach (var scenario in scenarios)
             Console.WriteLine($"{scenario.Name} - {scenario.Description}");
         return;
     }
 
-    var single = ReadArgValue(args, "--scenario", "-s");
-    var runList = string.IsNullOrWhiteSpace(single)
-        ? scenarios
-        : scenarios.Where(s => string.Equals(s.Name, single, StringComparison.OrdinalIgnoreCase)).ToList();
-
-    if (!runList.Any())
+    var runList = scenarios;
+    if (args.Length != 0)
     {
-        Console.WriteLine("Unknown scenario: " + single);
-        Console.WriteLine("Use --list to see available scenarios.");
-        return;
+        if (args.Length != 2 || !(args[0].Equals("--scenario", StringComparison.OrdinalIgnoreCase) ||
+                                  args[0].Equals("-s", StringComparison.OrdinalIgnoreCase)))
+        {
+            Console.Error.WriteLine("Usage: --list | --scenario NAME");
+            Environment.ExitCode = 2;
+            return;
+        }
+
+        runList = scenarios.Where(s => string.Equals(s.Name, args[1], StringComparison.OrdinalIgnoreCase)).ToList();
+        if (runList.Count == 0)
+        {
+            Console.Error.WriteLine($"Unknown scenario '{args[1]}'. Use --list to see available scenarios.");
+            Environment.ExitCode = 2;
+            return;
+        }
     }
 
     foreach (var scenario in runList)
@@ -83,17 +91,6 @@ static async Task RunScenarios(string[] args, List<Scenario> scenarios)
 
     Console.WriteLine();
     Console.WriteLine("ALL OK");
-}
-
-static string? ReadArgValue(string[] args, string longName, string shortName)
-{
-    for (var i = 0; i < args.Length; i++)
-        if (string.Equals(args[i], longName, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(args[i], shortName, StringComparison.OrdinalIgnoreCase))
-            if (i + 1 < args.Length)
-                return args[i + 1];
-
-    return null;
 }
 
 static Task RunApiTracerPerfetto(string outDir)

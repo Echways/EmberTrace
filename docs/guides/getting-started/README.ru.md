@@ -27,6 +27,9 @@ dotnet add package EmberTrace
 ```shell
 dotnet add package EmberTrace.Abstractions
 dotnet add package EmberTrace.Generator
+dotnet add package EmberTrace.Analysis
+dotnet add package EmberTrace.ReportText
+dotnet add package EmberTrace.Export
 ```
 
 `EmberTrace.Generator` — source generator. Он собирает `[assembly: TraceId(...)]` и регистрирует метаданные через `ModuleInitializer`. Для отчётов и экспорта нужны `EmberTrace.Analysis`, `EmberTrace.ReportText` и `EmberTrace.Export`; все пакеты описаны в [списке пакетов](../../../README.ru.md#установка).
@@ -55,20 +58,19 @@ Tracer.Start();
 
 using (Tracer.Scope(1000))
 {
-    DoWork();
+    using var worker = Tracer.Scope(2000);
+    Thread.SpinWait(100_000);
+}
+
+await using (Tracer.ScopeAsync(2100))
+{
+    await Task.Delay(50);
 }
 
 var session = Tracer.Stop();
 ```
 
-`Scope` — `ref struct`, его нельзя переносить через `await`. В `async`-коде используйте `ScopeAsync`:
-
-```csharp
-await using (Tracer.ScopeAsync(2100))
-{
-    await Task.Delay(50);
-}
-```
+Синхронный `Scope` можно использовать в асинхронном методе, если его время жизни заканчивается до `await`. Для измерения самого ожидания используйте `ScopeAsync`.
 
 ## Отчёт
 

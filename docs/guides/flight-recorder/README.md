@@ -50,7 +50,17 @@ try
 }
 catch (TimeoutException)
 {
-    TraceFormat.Write(Tracer.Snapshot(TimeSpan.FromSeconds(10)), $"/var/log/trace-{DateTime.UtcNow:O}.ember");
+    try
+    {
+        var path = Path.Combine("out", $"trace-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}.ember");
+        TraceFormat.Write(Tracer.Snapshot(TimeSpan.FromSeconds(10)), path);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(ex.Message);
+    }
+
+    throw;
 }
 ```
 
@@ -58,7 +68,7 @@ catch (TimeoutException)
 
 - **The session keeps running.** `Tracer.IsRunning` stays `true`, writer threads are never
   paused, and no event is lost because a snapshot was taken.
-- **It does not drain the buffer.** Two consecutive snapshots overlap. The buffer is only
+- **It does not drain the buffer.** Consecutive snapshots can overlap while events remain in the buffer. The buffer is only
   emptied by the retention window and the overflow policy.
 - **Events are never torn.** A snapshot copies a consistent cut of every chunk. Chunks that
   would have been recycled while the copy runs are parked and released afterwards.
@@ -81,11 +91,7 @@ catch (TimeoutException)
 
 ## Cost
 
-The recording hot path is unchanged: nothing was added to the per-event write. A snapshot
-costs one `Array.Copy` per chunk plus a short lock acquisition to capture the chunk list.
-While a snapshot is in flight the buffer may hold up to twice its steady-state chunks, because
-recycling is deferred until the copy finishes; the excess is returned to the pool immediately
-afterwards.
+Each snapshot copies published events and pins the source chunks while copying. `MaxTotalChunks` limits the recording buffer. Budget separately for the pool, pinned chunks and each snapshot copy. Limit concurrent snapshot requests.
 
 `TraceSession.DroppedEvents` and `DroppedChunks` include events retired by the retention
 window. Ageing out is not an overflow: it does not set `WasOverflow` and does not fire
