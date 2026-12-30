@@ -96,10 +96,13 @@ foreach (var scope in comparison.Scopes)
 
 The unit of observation is the process: scopes inside one process are correlated, so each run contributes one value per
 scope (its median, or mean with `Statistic.Mean`). The change is the ratio of the medians of those values; its
-confidence interval comes from a two-level bootstrap (rounds, then processes within a round; fixed `Seed`), and the
+confidence interval comes from a two-level bootstrap (rounds, then processes within a round, fixed `Seed`), and the
 Mann-Whitney U p-value is reported next to it. A scope needs at least 3 runs per arm. The verdict is `Regressed` or
 `Improved` only when the whole interval lies beyond `ChangeThresholdPercent`, `Unchanged` when it lies within, and
 `Inconclusive` otherwise, with the reason in `Reason`.
+
+Before sampling, EmberTrace sorts rounds by number and values within each round by magnitude. With the same
+settings and runtime, reordering the input runs leaves the bootstrap interval unchanged.
 
 For each scope with at most 20 runs across both arms, `MannWhitneyP` uses an exact two-sided permutation test.
 It counts assignments that preserve arm sizes and give an absolute deviation of U from its null mean at least as

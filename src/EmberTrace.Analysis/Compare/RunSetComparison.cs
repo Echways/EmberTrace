@@ -202,8 +202,10 @@ public sealed class RunSetComparison
         IReadOnlyList<(int Round, double Value, TraceIdStats Row)> rows)
     {
         return rows
+            // Give seeded draws stable indices at both levels, regardless of input order.
             .GroupBy(r => r.Round)
-            .Select(g => (IReadOnlyList<double>)g.Select(r => r.Value).ToList())
+            .OrderBy(g => g.Key)
+            .Select(g => (IReadOnlyList<double>)g.Select(r => r.Value).Order().ToList())
             .ToList();
     }
 
