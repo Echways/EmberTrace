@@ -6,6 +6,29 @@ namespace EmberTrace.Tests.Analysis;
 public class DurationHistogramTests
 {
     [TestMethod]
+    public void PercentileTicks_UsesNearestRankAtFloatingPointBoundaries()
+    {
+        var ticks = Enumerable.Range(1, 250).Select(static value => (long)value).ToArray();
+        var histogram = new DurationHistogram();
+        foreach (var tick in ticks)
+            histogram.Add(tick);
+
+        for (long rank = 1; rank < ticks.Length; rank++)
+        {
+            var boundary = rank * 100.0 / ticks.Length;
+            AssertRank(Math.BitDecrement(boundary), rank);
+            AssertRank(boundary, rank);
+            AssertRank(Math.BitIncrement(boundary), rank + 1);
+        }
+
+        void AssertRank(double percentile, long expected)
+        {
+            Assert.AreEqual(expected, histogram.PercentileTicks(percentile), $"Histogram P{percentile:R}");
+            Assert.AreEqual(expected, SampleStatistics.PercentileTicks(ticks, percentile), $"Sample P{percentile:R}");
+        }
+    }
+
+    [TestMethod]
     public void SparseBuckets_PreserveEarlierCountsWhenExpandingInBothDirections()
     {
         var histogram = new DurationHistogram();
