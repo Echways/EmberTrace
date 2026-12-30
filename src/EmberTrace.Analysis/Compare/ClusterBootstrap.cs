@@ -24,7 +24,7 @@ internal static class ClusterBootstrap
             if (baseline == 0)
                 return (double.NaN, double.NaN);
 
-            ratios.Add((Median(bufferB) / baseline - 1) * 100);
+            ratios.Add(ChangePercent(baseline, Median(bufferB)));
         }
 
         if (ratios.Count == 0)
@@ -33,6 +33,14 @@ internal static class ClusterBootstrap
         ratios.Sort();
         var tail = TailIndex(ratios.Count, confidenceLevel);
         return (ratios[tail], ratios[ratios.Count - 1 - tail]);
+    }
+
+    internal static double ChangePercent(double baseline, double candidate)
+    {
+        // Subtract before dividing to avoid cancellation near the change threshold.
+        var delta = candidate - baseline;
+        var scaled = delta * 100;
+        return double.IsInfinity(scaled) ? delta / baseline * 100 : scaled / baseline;
     }
 
     internal static int TailIndex(int count, double confidenceLevel)
@@ -55,7 +63,13 @@ internal static class ClusterBootstrap
 
         var sorted = values.Order().ToArray();
         var middle = sorted.Length / 2;
-        return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+        if (sorted.Length % 2 == 1)
+            return sorted[middle];
+
+        var left = sorted[middle - 1];
+        var right = sorted[middle];
+        var sum = left + right;
+        return double.IsInfinity(sum) ? left / 2 + right / 2 : sum / 2;
     }
 
     private static void Resample(IReadOnlyList<IReadOnlyList<double>> rounds, Random random, List<double> into)
