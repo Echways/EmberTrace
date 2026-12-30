@@ -51,13 +51,14 @@ internal static class TraceMethodDiscovery
             MethodSignature.SignatureKey(method),
             MethodSignature.DisplaySignature(method),
             MethodSignature.Modifiers(node),
-            MethodSignature.HelperModifiers(node),
             MethodSignature.Render(method.ReturnType),
             TraceMethodShape.ReturnKind(method),
             MethodSignature.TypeParameters(method),
             MethodSignature.Constraints(method),
             new EquatableArray<ParameterInfo>(MethodSignature.Parameters(method)),
-            coreName,
+            method.IsStatic && method.Parameters.Any(p => p.Name == coreName)
+                ? MethodSignature.Render(type) + "." + coreName
+                : coreName,
             ExplicitName(method),
             ExplicitId(method),
             Category(method),
@@ -97,7 +98,6 @@ internal static class TraceMethodDiscovery
             string.Empty,
             string.Empty,
             string.Empty,
-            string.Empty,
             TraceReturnKind.Void,
             string.Empty,
             string.Empty,
@@ -129,7 +129,10 @@ internal static class TraceMethodDiscovery
     {
         foreach (var member in type.GetMembers(coreName))
         {
-            if (member is not IMethodSymbol candidate)
+            if (member is not IMethodSymbol candidate || candidate.MethodKind != MethodKind.Ordinary
+                || candidate.IsStatic != method.IsStatic || candidate.RefKind != method.RefKind
+                || candidate.IsPartialDefinition && candidate.PartialImplementationPart is null
+                || MethodSignature.Constraints(candidate) != MethodSignature.Constraints(method))
                 continue;
 
             if (candidate.TypeParameters.Length != method.TypeParameters.Length)

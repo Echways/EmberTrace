@@ -9,7 +9,9 @@ internal static class DecoratorEmitter
     {
         var sb = new StringBuilder("EmberTrace.Decorator.");
 
-        foreach (var c in item.Namespace + "_" + item.DecoratorName + item.TypeParameters)
+        var key = item.Namespace + "." + item.DecoratorName + item.TypeParameters;
+        sb.Append(Internal.TraceIds.Stable(key).ToString("x8", System.Globalization.CultureInfo.InvariantCulture)).Append('.');
+        foreach (var c in key)
             sb.Append(char.IsLetterOrDigit(c) ? c : '_');
 
         return sb.Append(".g.cs").ToString();

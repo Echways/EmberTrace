@@ -39,6 +39,24 @@ internal static class TraceMethodNaming
             builder.Add(new ResolvedTraceMethod(item, id, name, item.Category));
         }
 
+        // Preserve the short names of unambiguous methods for existing traces.
+        var collisions = builder.Where(m => m.Item.ExplicitName is null && m.Item.ExplicitId == 0)
+            .GroupBy(m => m.Name, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToImmutableHashSet(StringComparer.Ordinal);
+
+        for (var i = 0; i < builder.Count; i++)
+        {
+            var resolved = builder[i];
+            var item = resolved.Item;
+            if (item.ExplicitName is not null || item.ExplicitId != 0 || !collisions.Contains(resolved.Name))
+                continue;
+
+            var name = item.TypeKey + "." + item.SignatureKey;
+            builder[i] = resolved with { Name = name, Id = TraceIds.Stable(name) };
+        }
+
         return builder.ToImmutable();
     }
 }

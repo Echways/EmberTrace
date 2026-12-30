@@ -38,3 +38,17 @@ public partial class OrderService
         return default;
     }
 }
+
+public partial struct MutableWorker
+{
+    public int Count { get; private set; }
+
+    [Trace]
+    public partial Task Run(Task task);
+
+    private Task RunCore(Task task)
+    {
+        Count++;
+        return task ?? throw new ArgumentNullException(nameof(task));
+    }
+}

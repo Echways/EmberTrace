@@ -7,12 +7,12 @@ namespace EmberTrace.Generator.Generator;
 internal static class WrapperEmitter
 {
     private const string ScopeVariable = "__emberTraceScope";
-    private const string HelperSuffix = "__EmberTraceTraced";
 
     internal static string HintName(TraceMethodItem item)
     {
         var sb = new StringBuilder("EmberTrace.Trace.");
 
+        sb.Append(Internal.TraceIds.Stable(item.TypeKey).ToString("x8", CultureInfo.InvariantCulture)).Append('.');
         foreach (var c in item.TypeKey)
             sb.Append(char.IsLetterOrDigit(c) ? c : '_');
 
@@ -78,7 +78,7 @@ internal static class WrapperEmitter
         Indent(sb, indent)
             .Append(modifiers).Append(' ')
             .Append(item.ReturnType).Append(' ')
-            .Append(item.MethodName).Append(item.TypeParameters)
+            .Append(MethodSignature.Identifier(item.MethodName)).Append(item.TypeParameters)
             .Append('(').Append(Declarations(item)).Append(')')
             .AppendLine(item.Constraints);
     }
@@ -110,42 +110,53 @@ internal static class WrapperEmitter
         RenderHeader(sb, indent, item.Modifiers, item);
         Indent(sb, indent).AppendLine("{");
         Indent(sb, indent + 1)
-            .Append("using var ").Append(ScopeVariable)
+            .Append("using var ").Append(LocalName(item))
             .Append(" = global::EmberTrace.Tracer.Scope(")
             .Append(method.Id.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
         Indent(sb, indent + 1)
             .Append(item.ReturnsValue ? "return " : string.Empty)
-            .Append(Call(item, item.CoreName)).AppendLine(";");
+            .Append(CoreCall(item)).AppendLine(";");
         Indent(sb, indent).AppendLine("}");
+    }
+
+    private static string LocalName(TraceMethodItem item)
+    {
+        var name = ScopeVariable;
+        while (item.Parameters.Values.Any(p => p.Name == name))
+            name += "_";
+        return name;
+    }
+
+    private static string CoreCall(TraceMethodItem item)
+    {
+        var target = item.CoreName;
+        if (!item.Modifiers.Split(' ').Contains("static"))
+            target = "this." + target;
+        return Call(item, target);
     }
 
     private static void RenderAsync(StringBuilder sb, int indent, ResolvedTraceMethod method)
     {
         var item = method.Item;
-        var helper = item.MethodName + HelperSuffix;
-
+        var scope = LocalName(item);
+        var call = CoreCall(item);
         RenderHeader(sb, indent, item.Modifiers, item);
-        Indent(sb, indent + 1)
-            .Append("=> global::EmberTrace.Tracer.IsRunning ? ")
-            .Append(Call(item, helper))
-            .Append(" : ")
-            .Append(Call(item, item.CoreName)).AppendLine(";");
-        sb.AppendLine();
-        Indent(sb, indent).AppendLine("[global::System.Diagnostics.DebuggerNonUserCode]");
-        Indent(sb, indent)
-            .Append(item.HelperModifiers).Append(' ')
-            .Append(item.ReturnType).Append(' ')
-            .Append(helper).Append(item.TypeParameters)
-            .Append('(').Append(Declarations(item)).Append(')')
-            .AppendLine(item.Constraints);
         Indent(sb, indent).AppendLine("{");
-        Indent(sb, indent + 1)
-            .Append("await using var ").Append(ScopeVariable)
-            .Append(" = global::EmberTrace.Tracer.MethodScopeAsync(")
+        Indent(sb, indent + 1).AppendLine("if (!global::EmberTrace.Tracer.IsRunning)");
+        Indent(sb, indent + 2).Append("return ").Append(call).AppendLine(";");
+        sb.AppendLine();
+        Indent(sb, indent + 1).Append("var ").Append(scope)
+            .Append(" = global::EmberTrace.Tracer.ScopeAsync(")
             .Append(method.Id.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
-        Indent(sb, indent + 1)
-            .Append(item.ReturnsValue ? "return await " : "await ")
-            .Append(Call(item, item.CoreName)).AppendLine(".ConfigureAwait(false);");
+        Indent(sb, indent + 1).AppendLine("try");
+        Indent(sb, indent + 1).AppendLine("{");
+        Indent(sb, indent + 2).Append("return ").Append(scope).Append(".Track(").Append(call).AppendLine(");");
+        Indent(sb, indent + 1).AppendLine("}");
+        Indent(sb, indent + 1).AppendLine("catch");
+        Indent(sb, indent + 1).AppendLine("{");
+        Indent(sb, indent + 2).Append(scope).AppendLine(".DisposeAsync().GetAwaiter().GetResult();");
+        Indent(sb, indent + 2).AppendLine("throw;");
+        Indent(sb, indent + 1).AppendLine("}");
         Indent(sb, indent).AppendLine("}");
     }
 }

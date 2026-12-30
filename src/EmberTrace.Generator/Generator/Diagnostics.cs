@@ -92,6 +92,14 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         true);
 
+    internal static readonly DiagnosticDescriptor UnsupportedDecorator = new(
+        "ETG016",
+        "Unsupported decorator contract",
+        "Cannot generate a faithful decorator for '{0}' because of '{1}'",
+        "EmberTrace.Generator",
+        DiagnosticSeverity.Error,
+        true);
+
     internal static readonly DiagnosticDescriptor UntracedMember = new(
         "ETG015",
         "Member is forwarded without a scope",

@@ -39,6 +39,21 @@
                     cref="M:EmberTrace.Tracer.ScopeAsync(System.Int32)"/>.
             </summary>
         </member>
+        <member name="M:EmberTrace.AsyncScope.Track``1(System.Threading.Tasks.ValueTask{``0})">
+            <summary>Restores the parent context and closes the generated scope when the operation completes.</summary>
+            <param name="task">The operation returned by the instrumented method.</param>
+            <returns>The original task or a task-backed value task for a pending operation.</returns>
+        </member>
+        <member name="M:EmberTrace.AsyncScope.Track(System.Threading.Tasks.ValueTask)">
+            <summary>Restores the parent context and closes the generated scope when the operation completes.</summary>
+            <param name="task">The operation returned by the instrumented method.</param>
+            <returns>The original task or a task-backed value task for a pending operation.</returns>
+        </member>
+        <member name="M:EmberTrace.AsyncScope.Track``1(``0)">
+            <summary>Restores the parent context and closes the generated scope when the operation completes.</summary>
+            <param name="task">The operation returned by the instrumented method.</param>
+            <returns>The original task or a task-backed value task for a pending operation.</returns>
+        </member>
         <member name="M:EmberTrace.AsyncScope.DisposeAsync">
             <summary>Closes the scope and makes its parent the current async scope again.</summary>
             <returns>A completed task; the call never suspends.</returns>

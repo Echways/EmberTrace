@@ -4,6 +4,22 @@ namespace EmberTrace.Generator.Tests;
 public class TraceMethodGeneratorTests
 {
     [TestMethod]
+    public void ParameterNames_CannotRedirectTheCallOrHideTheScope()
+    {
+        GeneratorTestHost.RunAndCompile("""
+            using EmberTrace.Abstractions.Attributes;
+
+            public partial class C
+            {
+                [Trace] public partial int M(int MCore, int __emberTraceScope);
+                private int MCore(int x, int y) => x + y;
+                [Trace] public static partial int F(int FCore);
+                private static int FCore(int x) => x;
+            }
+            """);
+    }
+
+    [TestMethod]
     public void VoidMethod_IsWrappedInASynchronousScope()
     {
         var source = Wrapper("""
@@ -25,7 +41,7 @@ public class TraceMethodGeneratorTests
         StringAssert.Contains(source, "public partial void Save()");
         StringAssert.Contains(source, "using var __emberTraceScope = global::EmberTrace.Tracer.Scope(");
         StringAssert.Contains(source, "SaveCore();");
-        Assert.DoesNotContain("return SaveCore", source);
+        Assert.DoesNotContain("return this.SaveCore", source);
     }
 
     [TestMethod]
@@ -44,7 +60,7 @@ public class TraceMethodGeneratorTests
                              """);
 
         StringAssert.Contains(source, "public partial int Sum(int a, int b)");
-        StringAssert.Contains(source, "return SumCore(a, b);");
+        StringAssert.Contains(source, "return this.SumCore(a, b);");
     }
 
     [TestMethod]
@@ -63,7 +79,7 @@ public class TraceMethodGeneratorTests
                              """);
 
         StringAssert.Contains(source, "public partial T Pick<T>(T value) where T : class, new()");
-        StringAssert.Contains(source, "return PickCore<T>(value);");
+        StringAssert.Contains(source, "return this.PickCore<T>(value);");
     }
 
     [TestMethod]
@@ -129,7 +145,7 @@ public class TraceMethodGeneratorTests
     }
 
     [TestMethod]
-    public void TaskMethod_BranchesOnIsRunningAndDelegatesToAnAsyncHelper()
+    public void TaskMethod_TracksTheOriginalTaskWithoutAwaitingIt()
     {
         var source = Wrapper("""
                              using System.Threading.Tasks;
@@ -144,18 +160,14 @@ public class TraceMethodGeneratorTests
                              }
                              """);
 
-        StringAssert.Contains(source,
-            "=> global::EmberTrace.Tracer.IsRunning ? GetAsync__EmberTraceTraced(id) : GetAsyncCore(id);");
-        StringAssert.Contains(source, "[global::System.Diagnostics.DebuggerNonUserCode]");
-        StringAssert.Contains(source,
-            "private async global::System.Threading.Tasks.Task<int> GetAsync__EmberTraceTraced(int id)");
-        StringAssert.Contains(source,
-            "await using var __emberTraceScope = global::EmberTrace.Tracer.MethodScopeAsync(");
-        StringAssert.Contains(source, "return await GetAsyncCore(id).ConfigureAwait(false);");
+        StringAssert.Contains(source, "if (!global::EmberTrace.Tracer.IsRunning)");
+        StringAssert.Contains(source, "return this.GetAsyncCore(id);");
+        StringAssert.Contains(source, "return __emberTraceScope.Track(this.GetAsyncCore(id));");
+        Assert.DoesNotContain("return await", source);
     }
 
     [TestMethod]
-    public void NonGenericTaskMethod_AwaitsWithoutReturning()
+    public void NonGenericValueTask_TracksTheOriginalOperation()
     {
         var source = Wrapper("""
                              using System.Threading.Tasks;
@@ -171,12 +183,11 @@ public class TraceMethodGeneratorTests
                              }
                              """);
 
-        StringAssert.Contains(source, "await SaveAsyncCore().ConfigureAwait(false);");
-        Assert.DoesNotContain("return await SaveAsyncCore", source);
+        StringAssert.Contains(source, "return __emberTraceScope.Track(this.SaveAsyncCore());");
     }
 
     [TestMethod]
-    public void StaticAsyncMethod_GetsAStaticHelper()
+    public void StaticAsyncMethod_CallsStaticCore()
     {
         var source = Wrapper("""
                              using System.Threading.Tasks;
@@ -191,13 +202,11 @@ public class TraceMethodGeneratorTests
                              }
                              """);
 
-        StringAssert.Contains(source, "public static partial global::System.Threading.Tasks.Task M()");
-        StringAssert.Contains(source,
-            "private static async global::System.Threading.Tasks.Task M__EmberTraceTraced()");
+        StringAssert.Contains(source, "return __emberTraceScope.Track(MCore());");
     }
 
     [TestMethod]
-    public void GenericAsyncMethod_PassesTypeArgumentsToTheHelper()
+    public void GenericAsyncMethod_PassesTypeArgumentsToTheCore()
     {
         var source = Wrapper("""
                              using System.Threading.Tasks;
@@ -212,10 +221,7 @@ public class TraceMethodGeneratorTests
                              }
                              """);
 
-        StringAssert.Contains(source,
-            "=> global::EmberTrace.Tracer.IsRunning ? EchoAsync__EmberTraceTraced<T>(value) : EchoAsyncCore<T>(value);");
-        StringAssert.Contains(source,
-            "private async global::System.Threading.Tasks.Task<T> EchoAsync__EmberTraceTraced<T>(T value) where T : notnull");
+        StringAssert.Contains(source, "return __emberTraceScope.Track(this.EchoAsyncCore<T>(value));");
     }
 
     [TestMethod]
