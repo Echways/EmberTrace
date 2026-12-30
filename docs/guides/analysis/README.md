@@ -101,6 +101,12 @@ Mann-Whitney U p-value is reported next to it. A scope needs at least 3 runs per
 `Improved` only when the whole interval lies beyond `ChangeThresholdPercent`, `Unchanged` when it lies within, and
 `Inconclusive` otherwise, with the reason in `Reason`.
 
+For each scope with at most 20 runs across both arms, `MannWhitneyP` uses an exact two-sided permutation test.
+It counts assignments that preserve arm sizes and give an absolute deviation of U from its null mean at least as
+large as observed. Tied runs remain distinct. Above 20 runs it uses a normal approximation with continuity and
+tie corrections. This diagnostic assumes exchangeable runs and ignores clustering by round. It does not determine
+the verdict.
+
 Tag runs with `SessionOptions.Tags` (`arm`, `round`) and `TraceRun.FromSession` reads them; a session without the `arm` or `round` tag needs them passed explicitly, otherwise it throws. Runs that overflowed or
 dropped events are excluded and listed in `ExcludedRuns`. `Mismatches` lists environment differences (CPU governor,
 turbo, runtime, GC, affinity, cgroup limits are `Blocking`); a run from a file written before format version 2 has no
