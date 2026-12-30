@@ -39,17 +39,31 @@ public static class TraceFormat
 
     public static void Write(TraceSession session, string path)
     {
-        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (!string.IsNullOrEmpty(directory))
-            Directory.CreateDirectory(directory);
+        var destination = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(destination)!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, Path.GetRandomFileName());
+        var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+            {
+                if (path.EndsWith(CompressedFileExtension, StringComparison.OrdinalIgnoreCase))
+                    GzipSupport.Write(buffered => Write(session, buffered), stream);
+                else
+                    Write(session, stream);
+            }
 
-        using var stream = File.Create(path);
-        if (path.EndsWith(CompressedFileExtension, StringComparison.OrdinalIgnoreCase))
-            GzipSupport.Write(buffered => Write(session, buffered), stream);
-        else
-            Write(session, stream);
+            File.Move(temporary, destination, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
     }
 
     public static TraceSession Read(Stream source)
