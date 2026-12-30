@@ -18,6 +18,15 @@ def find_results(path: Path) -> Path:
     candidates = sorted(path.glob("**/*report-full-compressed.json"))
     if not candidates:
         candidates = sorted(path.glob("**/*report-full.json"))
+    if len(candidates) > 1:
+        preferred_name = (
+            "EmberTrace.Benchmarks.HotPathBenchmarks-report-full-compressed.json"
+            if candidates[0].name.endswith("-report-full-compressed.json")
+            else "EmberTrace.Benchmarks.HotPathBenchmarks-report-full.json"
+        )
+        preferred = [candidate for candidate in candidates if candidate.name == preferred_name]
+        if len(preferred) == 1:
+            return preferred[0]
     if len(candidates) != 1:
         raise ValueError(f"Expected one BenchmarkDotNet report under {path}, got {len(candidates)}")
     return candidates[0]
