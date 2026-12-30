@@ -7,8 +7,20 @@ internal static class SampleStatistics
         if (sorted.IsEmpty)
             return 0;
 
-        var rank = (long)Math.Ceiling(percentile * sorted.Length / 100.0);
-        rank = Math.Clamp(rank, 1, sorted.Length);
-        return sorted[(int)(rank - 1)];
+        return sorted[(int)(NearestRank(sorted.Length, percentile) - 1)];
+    }
+
+    internal static long NearestRank(long count, double percentile)
+    {
+        if (percentile >= 100)
+            return count;
+
+        // Compare in percentage space so a rounded boundary (e.g. 161/250)
+        // and the next representable percentage select different ranks.
+        var candidate = (long)Math.Round(percentile * count / 100.0);
+        if (percentile > candidate * 100.0 / count)
+            candidate++;
+
+        return Math.Clamp(candidate, 1, count);
     }
 }

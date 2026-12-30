@@ -85,9 +85,7 @@ public sealed class DurationHistogram
         if (Count == 0)
             return 0;
 
-        var rank = (long)Math.Ceiling(percentile * Count / 100.0);
-        if (rank < 1)
-            rank = 1;
+        var rank = SampleStatistics.NearestRank(Count, percentile);
 
         if (_pages is null)
             return rank <= _minBucketCount ? Math.Min(UpperBoundOf(BucketIndexOf(MinTicks)), MaxTicks) : MaxTicks;
