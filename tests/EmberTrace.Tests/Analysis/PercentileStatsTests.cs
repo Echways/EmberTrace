@@ -4,6 +4,31 @@ namespace EmberTrace.Tests.Analysis;
 public class PercentileStatsTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ParallelDurations_CanSumBeyondInt64(bool grouped)
+    {
+        const long duration = 1L << 62;
+        var session = new TraceScript(1_000)
+            .Span(1, 0, duration, 1)
+            .Span(1, 0, duration, 2)
+            .ToSession();
+
+        const double expected = 2.0 * duration;
+        var total = session.Analyze().ByTotalTimeDesc.Single();
+        Assert.AreEqual(expected, total.TotalMs);
+        Assert.AreEqual((double)duration, total.AverageMs);
+
+        var trace = session.Process(groupByThread: grouped);
+        var node = trace.GlobalRoot.Children.Single();
+        Assert.AreEqual(expected, node.InclusiveMs);
+        Assert.AreEqual(expected, node.ExclusiveMs);
+        var hotspot = trace.HotspotsByInclusiveDesc.Single();
+        Assert.AreEqual(expected, hotspot.InclusiveMs);
+        Assert.AreEqual(expected, hotspot.ExclusiveMs);
+    }
+
+    [TestMethod]
     public void Analyze_PercentilesIgnoreASingleOutlierWhileMaxKeepsIt()
     {
         var script = new TraceScript();

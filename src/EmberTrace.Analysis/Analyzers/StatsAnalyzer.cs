@@ -111,7 +111,7 @@ internal static class StatsAnalyzer
     {
         public DurationHistogram Histogram { get; } = new(timestampFrequency);
         public SampleBuffer Samples { get; } = new(maxSamples);
-        public long TotalTicks { get; private set; }
+        public Int128 TotalTicks { get; private set; }
 
         public void Add(long ticks)
         {
