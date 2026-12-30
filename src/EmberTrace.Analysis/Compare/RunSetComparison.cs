@@ -154,7 +154,7 @@ public sealed class RunSetComparison
             Group(rowsA), Group(rowsB), options.BootstrapIterations, options.Seed ^ id, options.ConfidenceLevel);
 
         if (double.IsNaN(low))
-            return Inconclusive("the baseline value is zero in every resample", change, p: p);
+            return Inconclusive("the baseline value is zero in at least one resample", change, p: p);
 
         if (options.Statistic == Statistic.Median)
         {

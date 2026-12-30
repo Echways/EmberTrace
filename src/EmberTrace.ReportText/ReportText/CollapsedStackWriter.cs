@@ -11,33 +11,33 @@ internal static class CollapsedStackWriter
     {
         var path = new StringBuilder(256);
 
-        foreach (var child in trace.GlobalRoot.Children)
-            WriteNode(child, path, output, meta);
-    }
-
-    private static void WriteNode(CallTreeNode node, StringBuilder path, TextWriter output,
-        ITraceMetadataProvider? meta)
-    {
-        var length = path.Length;
-        if (length > 0)
-            path.Append(';');
-
-        meta.Resolve(node.Id, out var name, out _);
-        AppendFrame(path, name);
-
-        var microseconds = (long)Math.Round(node.ExclusiveMs * 1000.0);
-        if (microseconds > 0)
+        var pending = new Stack<(CallTreeNode Node, int PrefixLength)>();
+        PushChildren(trace.GlobalRoot);
+        while (pending.TryPop(out var entry))
         {
-            output.Write(path);
-            output.Write(' ');
-            output.Write(microseconds.ToString(CultureInfo.InvariantCulture));
-            output.Write('\n');
+            path.Length = entry.PrefixLength;
+            if (path.Length > 0)
+                path.Append(';');
+
+            meta.Resolve(entry.Node.Id, out var name, out _);
+            AppendFrame(path, name);
+            var microseconds = (long)Math.Round(entry.Node.ExclusiveMs * 1000.0);
+            if (microseconds > 0)
+            {
+                output.Write(path);
+                output.Write(' ');
+                output.Write(microseconds.ToString(CultureInfo.InvariantCulture));
+                output.Write('\n');
+            }
+
+            PushChildren(entry.Node);
         }
 
-        foreach (var child in node.Children)
-            WriteNode(child, path, output, meta);
-
-        path.Length = length;
+        void PushChildren(CallTreeNode node)
+        {
+            for (var i = node.Children.Count - 1; i >= 0; i--)
+                pending.Push((node.Children[i], path.Length));
+        }
     }
 
     private static void AppendFrame(StringBuilder path, string name)

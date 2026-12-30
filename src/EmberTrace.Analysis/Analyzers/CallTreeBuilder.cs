@@ -79,18 +79,8 @@ internal static class CallTreeBuilder
         threadList.Sort((a, b) => a.TrackId.CompareTo(b.TrackId));
 
         var globalRoot = new MutableNode(0);
-        foreach (var kv in roots)
-        {
-            var root = kv.Value;
-            if (root.Children is null)
-                continue;
-
-            foreach (var child in root.Children.Values)
-            {
-                var target = globalRoot.GetOrAddChild(child.Id);
-                MergeInto(target, child);
-            }
-        }
+        foreach (var root in roots.Values)
+            MergeInto(globalRoot, root);
 
         var globalFrozen = Freeze(globalRoot, conv);
 
@@ -169,42 +159,51 @@ internal static class CallTreeBuilder
 
     private static CallTreeNode Freeze(MutableNode n, TickConverter conv)
     {
-        CallTreeNode[]? children = null;
-
-        if (n.Children is not null && n.Children.Count > 0)
+        var pending = new Stack<(MutableNode Node, bool Visited)>();
+        pending.Push((n, false));
+        while (pending.TryPop(out var entry))
         {
-            var list = new List<CallTreeNode>(n.Children.Count);
-            foreach (var kv in n.Children)
-                list.Add(Freeze(kv.Value, conv));
+            var node = entry.Node;
+            if (!entry.Visited && node.Children is { Count: > 0 } descendants)
+            {
+                pending.Push((node, true));
+                foreach (var child in descendants.Values)
+                    pending.Push((child, false));
+                continue;
+            }
 
-            list.Sort((a, b) => b.InclusiveMs.CompareTo(a.InclusiveMs));
-            children = list.ToArray();
+            var children = node.Children?.Values.Select(child => child.Frozen!).ToArray() ?? [];
+            Array.Sort(children, static (a, b) =>
+            {
+                var order = b.InclusiveMs.CompareTo(a.InclusiveMs);
+                return order != 0 ? order : a.Id.CompareTo(b.Id);
+            });
+            node.Frozen = new CallTreeNode
+            {
+                Id = node.Id,
+                Count = node.Count,
+                InclusiveMs = conv.ToMs(node.InclusiveTicks),
+                ExclusiveMs = conv.ToMs(node.ExclusiveTicks),
+                Children = children
+            };
         }
 
-        return new CallTreeNode
-        {
-            Id = n.Id,
-            Count = n.Count,
-            InclusiveMs = conv.ToMs(n.InclusiveTicks),
-            ExclusiveMs = conv.ToMs(n.ExclusiveTicks),
-            Children = children ?? Array.Empty<CallTreeNode>()
-        };
+        return n.Frozen!;
     }
 
     private static void MergeInto(MutableNode target, MutableNode source)
     {
-        target.Count += source.Count;
-        target.InclusiveTicks += source.InclusiveTicks;
-        target.ExclusiveTicks += source.ExclusiveTicks;
-
-        if (source.Children is null)
-            return;
-
-        foreach (var kv in source.Children)
+        var pending = new Stack<(MutableNode Target, MutableNode Source)>();
+        pending.Push((target, source));
+        while (pending.TryPop(out var pair))
         {
-            var child = kv.Value;
-            var targetChild = target.GetOrAddChild(child.Id);
-            MergeInto(targetChild, child);
+            pair.Target.Count += pair.Source.Count;
+            pair.Target.InclusiveTicks += pair.Source.InclusiveTicks;
+            pair.Target.ExclusiveTicks += pair.Source.ExclusiveTicks;
+
+            if (pair.Source.Children is not null)
+                foreach (var child in pair.Source.Children.Values)
+                    pending.Push((pair.Target.GetOrAddChild(child.Id), child));
         }
     }
 
@@ -212,6 +211,7 @@ internal static class CallTreeBuilder
     {
         public readonly int Id;
         public Dictionary<int, MutableNode>? Children;
+        public CallTreeNode? Frozen;
         public long Count;
         public long ExclusiveTicks;
         public long InclusiveTicks;

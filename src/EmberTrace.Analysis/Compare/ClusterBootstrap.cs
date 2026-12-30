@@ -20,8 +20,9 @@ internal static class ClusterBootstrap
             Resample(roundsB, random, bufferB);
 
             var baseline = Median(bufferA);
+            // Removing undefined ratios conditions the interval on a positive baseline.
             if (baseline == 0)
-                continue;
+                return (double.NaN, double.NaN);
 
             ratios.Add((Median(bufferB) / baseline - 1) * 100);
         }

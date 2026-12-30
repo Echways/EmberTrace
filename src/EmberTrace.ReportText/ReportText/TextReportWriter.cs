@@ -168,32 +168,38 @@ internal static class TextReportWriter
         string? categoryFilter,
         double minPercent)
     {
-        var id = depth == 0 ? node.Id.ToString() : new string(' ', depth * 2) + node.Id;
-
-        meta.Resolve(node.Id, out var name, out var cat);
-        if (!MatchesCategory(categoryFilter, cat))
-            return;
-
-        if (minPercent > 0 && totalMs > 0)
+        var pending = new Stack<(CallTreeNode Node, int Depth)>();
+        pending.Push((node, depth));
+        while (pending.TryPop(out var item))
         {
-            var inclPct = node.InclusiveMs / totalMs * 100.0;
-            if (inclPct < minPercent)
-                return;
+            (node, depth) = item;
+            var id = depth == 0 ? node.Id.ToString() : new string(' ', depth * 2) + node.Id;
+
+            meta.Resolve(node.Id, out var name, out var cat);
+            if (!MatchesCategory(categoryFilter, cat))
+                continue;
+
+            if (minPercent > 0 && totalMs > 0)
+            {
+                var inclPct = node.InclusiveMs / totalMs * 100.0;
+                if (inclPct < minPercent)
+                    continue;
+            }
+
+            t.AddRow(
+                id,
+                name,
+                cat,
+                node.Count.ToString(),
+                node.InclusiveMs.ToString("F3"),
+                node.ExclusiveMs.ToString("F3"));
+
+            if (depth + 1 >= maxDepth)
+                continue;
+
+            for (var i = node.Children.Count - 1; i >= 0; i--)
+                pending.Push((node.Children[i], depth + 1));
         }
-
-        t.AddRow(
-            id,
-            name,
-            cat,
-            node.Count.ToString(),
-            node.InclusiveMs.ToString("F3"),
-            node.ExclusiveMs.ToString("F3"));
-
-        if (depth + 1 >= maxDepth)
-            return;
-
-        for (var i = 0; i < node.Children.Count; i++)
-            WriteNode(t, node.Children[i], meta, depth + 1, maxDepth, totalMs, categoryFilter, minPercent);
     }
 
     private static bool WriteCategoryGroups(
