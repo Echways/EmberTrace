@@ -120,7 +120,7 @@ public sealed class ScopeReader
         var asyncFrames = new Dictionary<long, ScopeFrame>(8);
         var index = 0;
 
-        foreach (var e in _events)
+        foreach (var e in ResolveTies(_events))
         {
             TotalEventCount++;
 
@@ -133,13 +133,13 @@ public sealed class ScopeReader
             var contextId = e.AsyncContextId;
             ScopeFrame? context = null;
 
-            if (contextId != 0 && !asyncFrames.TryGetValue(contextId, out context))
-                contextId = 0;
+            if (contextId != 0)
+                asyncFrames.TryGetValue(contextId, out context);
 
             var key = new TrackKey(e.TrackId, contextId);
             if (!tracks.TryGetValue(key, out var track))
             {
-                track = new List<ScopeFrame>(64);
+                track = new List<ScopeFrame>();
                 tracks.Add(key, track);
             }
 
@@ -234,4 +234,97 @@ public sealed class ScopeReader
     }
 
     private readonly record struct TrackKey(int TrackId, long ContextId);
+
+    // The merge key orders tracks numerically. Within a clock tick an async end or
+    // child can therefore precede its begin on another track.
+    private static IEnumerable<TraceEventRecord> ResolveTies(IEnumerable<TraceEventRecord> events)
+    {
+        using var iterator = events.GetEnumerator();
+        if (!iterator.MoveNext())
+            yield break;
+
+        List<TraceEventRecord>? batch = null;
+        var first = iterator.Current;
+        while (iterator.MoveNext())
+        {
+            var next = iterator.Current;
+            if (next.Timestamp == first.Timestamp)
+            {
+                batch ??= [];
+                if (batch.Count == 0)
+                    batch.Add(first);
+                batch.Add(next);
+                continue;
+            }
+
+            if (batch is { Count: > 0 })
+            {
+                foreach (var item in OrderBatch(batch))
+                    yield return item;
+                batch.Clear();
+            }
+            else
+                yield return first;
+
+            first = next;
+        }
+
+        if (batch is { Count: > 0 })
+        {
+            foreach (var item in OrderBatch(batch))
+                yield return item;
+        }
+        else
+            yield return first;
+    }
+
+    private static IEnumerable<TraceEventRecord> OrderBatch(List<TraceEventRecord> batch)
+    {
+        if (!batch.Exists(e => e.AsyncScopeId != 0 && e.Kind == TraceEventKind.Begin))
+            return batch;
+
+        var starts = new Dictionary<long, int>();
+        for (var i = 0; i < batch.Count; i++)
+            if (batch[i].AsyncScopeId != 0 && batch[i].Kind == TraceEventKind.Begin)
+                starts.TryAdd(batch[i].AsyncScopeId, i);
+
+        var last = new Dictionary<int, int>();
+        var successors = new List<int>?[batch.Count];
+        var dependencies = new int[batch.Count];
+        var ready = new PriorityQueue<int, int>();
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var e = batch[i];
+            if (last.TryGetValue(e.TrackId, out var previous))
+                Link(previous, i);
+            last[e.TrackId] = i;
+
+            var required = e.Kind == TraceEventKind.End && e.AsyncScopeId != 0 ? e.AsyncScopeId : e.AsyncContextId;
+            if (starts.TryGetValue(required, out var start) && batch[start].TrackId != e.TrackId)
+                Link(start, i);
+
+            if (dependencies[i] == 0)
+                ready.Enqueue(i, i);
+        }
+
+        var ordered = new List<TraceEventRecord>(batch.Count);
+        while (ready.TryDequeue(out var index, out _))
+        {
+            ordered.Add(batch[index]);
+            if (successors[index] is { } next)
+                foreach (var child in next)
+                    if (--dependencies[child] == 0)
+                        ready.Enqueue(child, child);
+        }
+
+        // Preserve malformed cyclic input for the reader's normal diagnostics.
+        return ordered.Count == batch.Count ? ordered : batch;
+
+        void Link(int from, int to)
+        {
+            (successors[from] ??= []).Add(to);
+            dependencies[to]++;
+        }
+    }
+
 }

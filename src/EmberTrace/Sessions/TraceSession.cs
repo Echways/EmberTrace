@@ -231,7 +231,7 @@ public sealed class TraceSession
 
                 for (var i = 0; i < chunks.Count; i++)
                     if (chunks[i].Count > 0)
-                        Enqueue(chunks[i], 0);
+                        Enqueue(chunks[i], 0, i);
             }
 
             public TraceEventRecord Current { get; private set; }
@@ -245,29 +245,31 @@ public sealed class TraceSession
 
                 var next = cursor.Index + 1;
                 if (next < cursor.Chunk.Count)
-                    Enqueue(cursor.Chunk, next);
+                    Enqueue(cursor.Chunk, next, cursor.Ordinal);
 
                 return true;
             }
 
-            private readonly void Enqueue(Chunk chunk, int index)
+            private readonly void Enqueue(Chunk chunk, int index, int ordinal)
             {
                 _queue.Enqueue(
-                    new Cursor(chunk, index),
-                    new EventKey(chunk.Events[index].Timestamp, chunk.TrackId, chunk.SequenceAt(index)));
+                    new Cursor(chunk, index, ordinal),
+                    new EventKey(chunk.Events[index].Timestamp, chunk.TrackId, chunk.SequenceAt(index), ordinal));
             }
         }
 
-        private readonly record struct Cursor(Chunk Chunk, int Index);
+        private readonly record struct Cursor(Chunk Chunk, int Index, int Ordinal);
 
-        private readonly record struct EventKey(long Timestamp, int TrackId, long Sequence) : IComparable<EventKey>
+        private readonly record struct EventKey(long Timestamp, int TrackId, long Sequence, int Ordinal) : IComparable<EventKey>
         {
             public int CompareTo(EventKey other)
             {
                 var c = Timestamp.CompareTo(other.Timestamp);
                 if (c != 0) return c;
                 c = TrackId.CompareTo(other.TrackId);
-                return c != 0 ? c : Sequence.CompareTo(other.Sequence);
+                if (c != 0) return c;
+                c = Sequence.CompareTo(other.Sequence);
+                return c != 0 ? c : Ordinal.CompareTo(other.Ordinal);
             }
         }
     }
@@ -281,7 +283,9 @@ public sealed class TraceSession
 
         public bool Accepts(in TraceEventRecord e, int capacity)
         {
-            return _events.Count < capacity && e.ThreadId == threadId && e.Timestamp >= _lastTimestamp;
+            return _events.Count < capacity && e.ThreadId == threadId &&
+                   (e.Timestamp > _lastTimestamp || (e.Timestamp == _lastTimestamp &&
+                       (_sequences.Count == 0 || e.Sequence >= _sequences[^1])));
         }
 
         public void Add(in TraceEventRecord e)

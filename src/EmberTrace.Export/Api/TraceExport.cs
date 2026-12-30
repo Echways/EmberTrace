@@ -182,7 +182,7 @@ public static class TraceExport
             error = ex;
         }
 
-        return Finish(target.Capture(attached, started), name, outputPath, markerId, options, error);
+        return Finish(target.Capture(attached, started), name, outputPath, markerId, options, error, started);
     }
 
     private static async Task<MarkedCompleteResult> MarkedCompleteCoreAsync(
@@ -214,7 +214,7 @@ public static class TraceExport
             error = ex;
         }
 
-        return Finish(target.Capture(attached, started), name, outputPath, markerId, options, error);
+        return Finish(target.Capture(attached, started), name, outputPath, markerId, options, error, started);
     }
 
     private static bool RequireSliceable(MarkedTarget target, MarkedRunningSessionMode running)
@@ -234,12 +234,13 @@ public static class TraceExport
         string outputPath,
         int markerId,
         MarkedCompleteOptions options,
-        Exception? error)
+        Exception? error,
+        long started)
     {
-        var window = FindMarkerWindow(session, markerId);
-
+        (long MinTs, long MaxTs) window = default;
         try
         {
+            window = FindMarkerWindow(session, markerId, started);
             using var fs = File.Create(outputPath);
             var meta = CreateOverlayMeta(session.Metadata, markerId, name);
             WriteChromeCompleteSlice(session, fs, meta, window.MinTs, window.MaxTs, Pid(options),
@@ -295,31 +296,28 @@ public static class TraceExport
         return new OverlayTraceMetadataProvider(baseMeta, markerId, name);
     }
 
-    private static (long MinTs, long MaxTs) FindMarkerWindow(TraceSession session, int markerId)
+    private static (long MinTs, long MaxTs) FindMarkerWindow(TraceSession session, int markerId, long started)
     {
-        var min = long.MaxValue;
-        var max = long.MinValue;
-
-        foreach (var e in session.EnumerateEvents())
+        TraceEventRecord? begin = null;
+        TraceEventRecord? end = null;
+        foreach (var e in session.EnumerateEventsSorted())
         {
-            if (e.Id != markerId)
+            if (e.Timestamp < started || e.Id != markerId || !e.IsScope)
                 continue;
 
-            if (e.Kind == TraceEventKind.Begin)
-            {
-                if (e.Timestamp < min) min = e.Timestamp;
-                continue;
-            }
-
-            if (e.Kind == TraceEventKind.End)
-                if (e.Timestamp > max)
-                    max = e.Timestamp;
+            if (e.Kind == TraceEventKind.Begin && begin is null)
+                begin = e;
+            else if (e.Kind == TraceEventKind.End && end is null)
+                end = e;
+            else
+                throw new InvalidOperationException("The marked interval has ambiguous boundaries.");
         }
 
-        if (min == long.MaxValue || max == long.MinValue || max < min)
-            return (session.StartTimestamp, session.EndTimestamp);
+        if (begin is not { } first || end is not { } last || last.Timestamp < first.Timestamp ||
+            first.AsyncScopeId != last.AsyncScopeId || (first.AsyncScopeId == 0 && first.TrackId != last.TrackId))
+            throw new InvalidOperationException("The marked interval was not captured completely.");
 
-        return (min, max);
+        return (first.Timestamp, last.Timestamp);
     }
 
     private static void WriteChromeCompleteSlice(
@@ -345,7 +343,7 @@ public static class TraceExport
         WriteProcessName(json, pid, processName);
 
         var events = new List<TraceEventRecord>(4096);
-        foreach (var e in session.EnumerateEvents())
+        foreach (var e in session.EnumerateEventsSorted())
         {
             if (e.Timestamp < minTs || e.Timestamp > maxTs)
                 continue;
@@ -355,9 +353,6 @@ public static class TraceExport
 
             events.Add(e);
         }
-
-        events.Sort(static (a, b) =>
-            CompareEventOrder(a.Timestamp, a.TrackId, a.Sequence, b.Timestamp, b.TrackId, b.Sequence));
 
         var threadByTrack = new Dictionary<int, int>();
         for (var i = 0; i < events.Count; i++)

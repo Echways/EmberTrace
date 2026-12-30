@@ -6,6 +6,22 @@ namespace EmberTrace.Tests.Format;
 public class TraceFormatErrorTests
 {
     [TestMethod]
+    public void Write_InvalidSession_LeavesExistingFileAlone()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "previous");
+            Assert.ThrowsExactly<ArgumentNullException>(() => TraceFormat.Write(null!, path));
+            Assert.AreEqual("previous", File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
     public void ReadHeader_WithWrongMagic_Throws()
     {
         var bytes = new byte[FormatConstants.HeaderSize];

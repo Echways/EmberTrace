@@ -11,6 +11,59 @@ public class CallTreeTests
     private const int Parse = 3;
 
     [TestMethod]
+    public void Process_DeepStack_CanBeMergedAndExported()
+    {
+        const int depth = 20000;
+        var script = new TraceScript();
+        for (var i = 0; i < depth; i++)
+            script.Begin(Request, 1);
+        for (var i = 0; i < depth; i++)
+            script.End(Request, 2);
+
+        var trace = script.ToSession().Process();
+        TraceText.WriteCollapsedStacks(trace, TextWriter.Null);
+        var node = trace.GlobalRoot;
+        for (var i = 0; i < depth; i++)
+            node = node.Children.Single();
+        Assert.IsEmpty(node.Children);
+    }
+
+    [TestMethod]
+    public void ScopeReader_EqualTimestampAcrossTracks_OpensBeforeClosing()
+    {
+        var trace = new TraceScript().AsyncBegin(Request, 10, 4, thread: 2)
+            .AsyncEnd(Request, 10, 4, thread: 1).ToSession().Process();
+
+        Assert.AreEqual(0L, trace.UnmatchedBeginCount);
+        Assert.AreEqual(0L, trace.UnmatchedEndCount);
+    }
+
+    [TestMethod]
+    public void ScopeReader_ChildCanFinishAfterItsContext()
+    {
+        TraceEventRecord[] events =
+        [
+            new(Request, 1, 0, TraceEventKind.Begin, 8, 0),
+            new(Parse, 2, 1, TraceEventKind.Begin, 0, 8),
+            new(Request, 1, 2, TraceEventKind.End, 8, 0),
+            new(Parse, 2, 3, TraceEventKind.End, 0, 8)
+        ];
+
+        var trace = TraceSession.FromEvents(events, 0, 4).Process();
+        Assert.AreEqual(0L, trace.UnmatchedBeginCount);
+        Assert.AreEqual(0L, trace.UnmatchedEndCount);
+    }
+
+    [TestMethod]
+    public void UndefinedBootstrapRatios_MakeTheIntervalInconclusive()
+    {
+        var interval = EmberTrace.Analysis.Compare.ClusterBootstrap.RatioInterval(
+            [[0, 1, 1]], [[2]], 100, 42, 0.95);
+        Assert.IsTrue(double.IsNaN(interval.LowPercent));
+        Assert.IsTrue(double.IsNaN(interval.HighPercent));
+    }
+
+    [TestMethod]
     public void Process_SplitsInclusiveAndExclusiveTimeAcrossTheTree()
     {
         var trace = Script().ToSession().Process();

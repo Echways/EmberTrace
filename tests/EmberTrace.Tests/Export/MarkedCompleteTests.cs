@@ -29,6 +29,28 @@ public class MarkedCompleteTests
     }
 
     [TestMethod]
+    public void RepeatedMarker_OnlyExportsCurrentInvocation()
+    {
+        Tracer.Start();
+        var options = new MarkedCompleteOptions
+        { OutputPath = OutputPath, Running = MarkedRunningSessionMode.SliceAndResume };
+        TraceExport.MarkedComplete("repeat", () => Tracer.Instant(1), options);
+        var result = TraceExport.MarkedComplete("repeat", () => Tracer.Instant(2), options);
+        Assert.AreEqual(2, result.EnumerateSliceEvents().Single().Id);
+    }
+
+    [TestMethod]
+    public void MissingEnd_DoesNotExportAnUnboundedSlice()
+    {
+        Tracer.Start(new SessionOptions { MaxTotalEvents = 1 });
+        var options = new MarkedCompleteOptions
+        { OutputPath = OutputPath, Running = MarkedRunningSessionMode.SliceAndResume };
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            TraceExport.MarkedComplete("lost", static () => { }, options));
+        Assert.IsFalse(File.Exists(OutputPath));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MarkedComplete_WritesTheBodyUnderASyntheticMarkerRoot(bool async)
