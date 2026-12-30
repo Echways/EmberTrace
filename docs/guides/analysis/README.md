@@ -101,6 +101,11 @@ Mann-Whitney U p-value is reported next to it. A scope needs at least 3 runs per
 `Improved` only when the whole interval lies beyond `ChangeThresholdPercent`, `Unchanged` when it lies within, and
 `Inconclusive` otherwise, with the reason in `Reason`.
 
+Scopes are matched by numeric ID. If runs contributing to the same ID report different nonblank names
+(case-sensitive), the verdict is `Inconclusive` with a null `Name`. No statistical test runs for that ID.
+Missing names do not block comparison. When metadata is incomplete, verify that IDs still refer to the same
+operations across builds.
+
 Before sampling, EmberTrace sorts rounds by number and values within each round by magnitude. With the same
 settings and runtime, reordering the input runs leaves the bootstrap interval unchanged.
 

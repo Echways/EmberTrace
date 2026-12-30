@@ -9,6 +9,37 @@ public class RunSetComparisonTests
     private const int Scope = 1;
 
     [TestMethod]
+    public void Compare_ConflictingScopeNames_IsInconclusive()
+    {
+        var a = Arm("A", 1_000).ToArray();
+        a[0] = a[0] with { Metadata = Meta.Of((Scope, "Load", null)) };
+        var b = Arm("B", 2_000).ToArray();
+        b[0] = b[0] with { Metadata = Meta.Of((Scope, "Other", null)) };
+
+        var verdict = Compare(a, b).Scopes.Single();
+
+        Assert.AreEqual(ScopeChange.Inconclusive, verdict.Change);
+        Assert.IsNull(verdict.Name);
+        StringAssert.Contains(verdict.Reason, "conflicting scope names");
+        Assert.AreEqual(1d, verdict.MannWhitneyP);
+    }
+
+    [TestMethod]
+    public void Compare_PartialMetadata_PreservesNameAndRegression()
+    {
+        var a = Arm("A", 1_000).ToArray();
+        a[0] = a[0] with { Metadata = Meta.Of((Scope, "Load", null)) };
+        var b = Arm("B", 2_000).ToArray();
+        // A provider for a different scope must not affect this verdict.
+        var other = Arm("B", 2_000, id: 2)[0] with { Metadata = Meta.Of((Scope, "Other", null)) };
+
+        var verdict = Compare(a, [.. b, other]).Scopes.Single(s => s.Id == Scope);
+
+        Assert.AreEqual("Load", verdict.Name);
+        Assert.AreEqual(ScopeChange.Regressed, verdict.Change);
+    }
+
+    [TestMethod]
     public void Compare_UnequalRoundSizes_IsInvariantToRunPermutation()
     {
         var armA = Arm("A", 1_000, rounds: 2, processesPerRound: 3)
