@@ -199,6 +199,36 @@ public class SessionCollectorTests
     }
 
     [TestMethod]
+    public void Retention_EvictsExpiredInactiveChunkBehindNewerInactiveChunkAtSnapshot()
+    {
+        var now = 1_000_000L;
+        var collector = Collectors.Create(OverflowPolicy.DropOldest, capacity: 2,
+            retention: TimeSpan.FromSeconds(1), clock: () => now);
+
+        var olderWriter = new ThreadWriter(collector, default, 1);
+        olderWriter.WriteAt(1, TraceEventKind.Instant, 0, 0, now);
+        olderWriter.WriteAt(1, TraceEventKind.Instant, 0, 0, now);
+
+        now += Timestamp.Frequency / 2;
+
+        var newerWriter = new ThreadWriter(collector, default, 2);
+        newerWriter.WriteAt(2, TraceEventKind.Instant, 0, 0, now);
+        newerWriter.WriteAt(2, TraceEventKind.Instant, 0, 0, now);
+
+        // Writers seal in reverse timestamp order.
+        newerWriter.WriteAt(3, TraceEventKind.Instant, 0, 0, now);
+        olderWriter.WriteAt(4, TraceEventKind.Instant, 0, 0, now);
+        now += Timestamp.Frequency;
+        collector.BeginSnapshot();
+        collector.EndSnapshot();
+
+        CollectionAssert.AreEqual(new[] { 2, 3, 4 }, collector.Chunks.Select(c => c.Events[0].Id).ToArray());
+        Assert.AreEqual(1L, collector.DroppedChunks);
+        Assert.AreEqual(2L, collector.DroppedEvents);
+        Assert.IsFalse(collector.WasOverflow);
+    }
+
+    [TestMethod]
     public void Retention_StopsAfterTheSessionIsClosed()
     {
         var now = 1_000_000L;

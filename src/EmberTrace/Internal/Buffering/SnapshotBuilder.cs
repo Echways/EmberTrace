@@ -43,6 +43,9 @@ internal static class SnapshotBuilder
             if (count == 0)
                 continue;
 
+            // A transferred full chunk must not keep the collector's other buffers alive.
+            if (count == chunk.Events.Length)
+                chunk.DetachNode();
             result.Add(count == chunk.Events.Length ? chunk : CopyAll(chunk, count));
         }
 
