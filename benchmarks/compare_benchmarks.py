@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -13,40 +15,12 @@ def find_results(path: Path) -> Path:
     if path.is_file():
         return path
 
-    search_roots = [path]
-    for root in (Path.cwd(), Path.cwd() / "benchmarks"):
-        if not root.exists():
-            continue
-        search_roots.append(root / path)
-        search_roots.extend(sorted(root.glob(f"**/{path.name}")))
-
-    seen = set()
-    candidates = []
-
-    for root in search_roots:
-        if root in seen or not root.exists():
-            continue
-        seen.add(root)
-        candidates.extend(root.glob("**/*report*.json"))
-
+    candidates = sorted(path.glob("**/*report-full-compressed.json"))
     if not candidates:
-        candidates = list(Path.cwd().glob("**/*report*.json"))
-
-    if not candidates:
-        candidates = list(Path.cwd().glob("**/*.json"))
-
-    def is_benchmark_report(p: Path) -> bool:
-        try:
-            data = load_json(p)
-        except Exception:
-            return False
-        return isinstance(data, dict) and isinstance(data.get("Benchmarks"), list)
-
-    valid = [p for p in candidates if is_benchmark_report(p)]
-    if valid:
-        return max(valid, key=lambda p: p.stat().st_mtime)
-
-    raise FileNotFoundError(f"No BenchmarkDotNet report JSON found under {path}")
+        candidates = sorted(path.glob("**/*report-full.json"))
+    if len(candidates) != 1:
+        raise ValueError(f"Expected one BenchmarkDotNet report under {path}, got {len(candidates)}")
+    return candidates[0]
 
 
 def load_benchmark_records(path: Path):
@@ -76,13 +50,18 @@ def matches(baseline_name: str, case_name: str) -> bool:
 
 
 def main():
-    if len(sys.argv) < 3:
-        print("Usage: compare_benchmarks.py <baseline.json> <results.json|dir> [threshold]", file=sys.stderr)
-        return 2
-
-    baseline = load_json(Path(sys.argv[1]))
-    results_path = find_results(Path(sys.argv[2]))
-    threshold = float(sys.argv[3]) if len(sys.argv) > 3 else float(baseline.get("threshold", 0.25))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("results", type=Path)
+    parser.add_argument("threshold", type=float, nargs="?")
+    parser.add_argument("--control", type=Path, help="Same-runner measurement of the pinned revision")
+    args = parser.parse_args()
+    baseline = load_json(args.baseline)
+    results_path = find_results(args.results)
+    threshold = args.threshold if args.threshold is not None else baseline["threshold"]
+    if not math.isfinite(threshold) or threshold < 0:
+        parser.error("threshold must be finite and non-negative")
+    control = load_benchmark_records(find_results(args.control)) if args.control else []
 
     expected = baseline.get("benchmarks", {})
     reference_name = baseline.get("reference")
@@ -91,7 +70,7 @@ def main():
         return 2
 
     records = load_benchmark_records(results_path)
-    reference = [mean for name, mean, _ in records if matches(reference_name, name) and mean]
+    reference = [mean for name, mean, _ in records if matches(reference_name, name) and mean and math.isfinite(mean) and mean > 0]
     if not reference:
         print(f"Reference benchmark produced no statistics (did it fail to run?): {reference_name}", file=sys.stderr)
         return 1
@@ -107,14 +86,22 @@ def main():
             continue
 
         for case, mean, allocated in sorted(cases, key=lambda c: c[0]):
-            if mean is None:
-                print(f"Benchmark produced no statistics (did it fail to run?): {case}", file=sys.stderr)
+            if not mean or not math.isfinite(mean) or mean < 0 or allocated is None:
+                print(f"Missing or invalid timing or allocation data (did it fail to run?): {case}", file=sys.stderr)
                 failed = True
                 continue
 
-            ratio = mean / clock
-            ratio_limit = limits["ratio"] * (1.0 + threshold)
-            allocated = allocated or 0
+            if args.control:
+                controls = [time for key, time, _ in control if key == case]
+                if len(controls) != 1 or not controls[0] or not math.isfinite(controls[0]) or controls[0] < 0:
+                    print(f"Missing or invalid control: {case}", file=sys.stderr)
+                    failed = True
+                    continue
+                ratio = mean / controls[0]
+                ratio_limit = 1.0 + threshold
+            else:
+                ratio = mean / clock
+                ratio_limit = limits["ratio"] * (1.0 + threshold)
             line = f"{case}: {mean:.1f}ns ratio={ratio:.2f} (limit {ratio_limit:.2f}) allocated={allocated}B (limit {limits['allocated']}B)"
 
             if ratio > ratio_limit or allocated > limits["allocated"]:

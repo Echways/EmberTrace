@@ -48,17 +48,33 @@ jobs:
             -c Release --no-restore
 
       - name: Run
+        working-directory: benchmarks/EmberTrace.Benchmarks
         run: |
-          dotnet run --project benchmarks/EmberTrace.Benchmarks/EmberTrace.Benchmarks.csproj \
+          dotnet run --project EmberTrace.Benchmarks.csproj \
             -c Release --no-build \
             -- --filter "$BDN_FILTER" --job "$BDN_JOB" \
-            --exporters json github --artifacts artifacts/benchmarks
+            --exporters json github --artifacts "$GITHUB_WORKSPACE/artifacts/benchmarks"
+
+      # BenchmarkDotNet searches the whole solution tree for the project by name.
+      # Check out the second solution only after the candidate has finished.
+      - uses: actions/checkout@v7
+        with:
+          ref: c8d2dfa23609aee9cd5aa0fef512ef314cd14a48
+          path: control
+          persist-credentials: false
+
+      - name: Measure pinned control on this runner
+        working-directory: control
+        run: |
+          dotnet run --project benchmarks/EmberTrace.Benchmarks -c Release \
+            -- --filter '*HotPathBenchmarks*' --job "$BDN_JOB" \
+            --exporters json github --artifacts "$GITHUB_WORKSPACE/artifacts/control"
 
       - name: Compare with baseline
         run: |
           set -o pipefail
           python3 benchmarks/compare_benchmarks.py benchmarks/baseline.json artifacts/benchmarks \
-            2>&1 | tee artifacts/benchmarks/gate.txt
+            --control artifacts/control 2>&1 | tee artifacts/benchmarks/gate.txt
 
       - name: Summarise
         if: always()
@@ -80,6 +96,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: benchmarks-${{ github.run_id }}
-          path: artifacts/benchmarks
+          path: |
+            artifacts/benchmarks
+            artifacts/control
           retention-days: 30
           if-no-files-found: warn

@@ -20,12 +20,8 @@ for package in "$@"; do
         echo "$output"
     else
         echo "$output"
-        if grep -qiE 'already exists|conflict|409' <<<"$output"; then
-            echo "::notice::${package##*/} is already on nuget.org, skipping"
-        else
-            echo "::error::failed to push ${package##*/}"
-            failed=1
-        fi
+        echo "::error::failed to push ${package##*/}"
+        failed=1
     fi
     echo "::endgroup::"
 done
