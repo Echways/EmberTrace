@@ -33,7 +33,6 @@ internal sealed class SessionCollector
     private long _sampledOutEvents;
     private long _snapshotDiscardedChunks;
     private int _snapshotsInFlight;
-    private int _totalChunks;
 
     private long _totalEvents;
 
@@ -49,7 +48,7 @@ internal sealed class SessionCollector
 
         if (_policy == OverflowPolicy.DropOldest && _maxTotalChunks == 0 && _maxTotalEvents > 0)
         {
-            var chunks = (_maxTotalEvents + chunkCapacity - 1) / chunkCapacity;
+            var chunks = 1 + (_maxTotalEvents - 1) / chunkCapacity;
             _maxTotalChunks = chunks > int.MaxValue ? int.MaxValue : (int)Math.Max(1, chunks);
         }
 
@@ -75,7 +74,8 @@ internal sealed class SessionCollector
     {
         lock (_sync)
         {
-            _writers.Add(writer);
+            if (!IsClosed)
+                _writers.Add(writer);
         }
     }
 
@@ -90,8 +90,6 @@ internal sealed class SessionCollector
     {
         SealDeadWriters(false);
         TrimExpired();
-        Interlocked.Increment(ref _snapshotsInFlight);
-
         lock (_sync)
         {
             var captures = new ChunkCapture[_chunks.Count];
@@ -102,20 +100,18 @@ internal sealed class SessionCollector
                 captures[i] = new ChunkCapture(chunk, chunk.Version, Volatile.Read(ref chunk.Count));
             }
 
+            _snapshotsInFlight++;
             return captures;
         }
     }
 
     public void EndSnapshot()
     {
-        if (Interlocked.Decrement(ref _snapshotsInFlight) != 0)
-            return;
-
         Chunk[] pending;
 
         lock (_sync)
         {
-            if (_quarantine.Count == 0)
+            if (--_snapshotsInFlight != 0 || _quarantine.Count == 0)
                 return;
 
             pending = _quarantine.ToArray();
@@ -148,9 +144,7 @@ internal sealed class SessionCollector
     public void Close()
     {
         lock (_sync)
-        {
             Volatile.Write(ref _closed, 1);
-        }
     }
 
     public bool TryAcceptEvent()
@@ -193,7 +187,7 @@ internal sealed class SessionCollector
     {
         lock (_sync)
         {
-            if (_active.Remove(chunk))
+            if (!IsClosed && _active.Remove(chunk))
                 _inactive.Enqueue(chunk);
         }
     }
@@ -225,10 +219,14 @@ internal sealed class SessionCollector
         if (string.IsNullOrWhiteSpace(name))
             return;
 
-        _threadNames.Set(threadId, name);
+        lock (_sync)
+        {
+            if (!IsClosed)
+                _threadNames.Set(threadId, name);
+        }
     }
 
-    public bool TryRentChunk(out Chunk? chunk)
+    public bool TryRentChunk(out Chunk? chunk, int threadId = 0, int trackId = 0, long firstSequence = 0)
     {
         chunk = null;
         if (IsClosed)
@@ -237,43 +235,50 @@ internal sealed class SessionCollector
         SealDeadWriters(false);
         TrimExpired();
 
-        if (_maxTotalChunks > 0 && Volatile.Read(ref _totalChunks) >= _maxTotalChunks)
-        {
-            if (_policy == OverflowPolicy.StopSession)
-            {
-                MarkOverflow(OverflowReason.MaxTotalChunks);
-                Close();
-                return false;
-            }
-
-            if (_policy != OverflowPolicy.DropOldest)
-                return false;
-
-            MakeRoom();
-        }
-
-        chunk = _pool.Rent();
-        RegisterChunk(chunk);
-        return true;
-    }
-
-    private void MakeRoom()
-    {
         var swept = false;
-
-        while (Volatile.Read(ref _totalChunks) >= _maxTotalChunks)
+        while (true)
         {
-            if (TryDropOldestChunk(out var dropped) && dropped is not null)
+            lock (_sync)
             {
-                Recycle(dropped);
-                continue;
+                if (IsClosed)
+                    return false;
+
+                if (_maxTotalChunks == 0 || _chunks.Count < _maxTotalChunks || MakeRoomLocked())
+                {
+                    chunk = _pool.Rent();
+                    chunk.Assign(threadId, trackId, firstSequence);
+                    _chunks.Add(chunk);
+                    _active.Add(chunk);
+                    return true;
+                }
             }
 
-            if (swept || !SealDeadWriters(true))
-                return;
+            if (_policy != OverflowPolicy.DropOldest || swept)
+                return false;
 
             swept = true;
+            SealDeadWriters(true);
         }
+    }
+
+    private bool MakeRoomLocked()
+    {
+        if (_policy == OverflowPolicy.StopSession)
+        {
+            MarkOverflow(OverflowReason.MaxTotalChunks);
+            Close();
+            return false;
+        }
+
+        if (_policy != OverflowPolicy.DropOldest ||
+            !TryDropOldestChunkLocked(out var dropped) || dropped is null)
+            return false;
+
+        ReleaseEvents(dropped.Count);
+        Interlocked.Increment(ref _droppedChunks);
+        MarkOverflow(OverflowReason.MaxTotalChunks);
+        Recycle(dropped);
+        return true;
     }
 
     private static long RetentionTicks(TimeSpan window)
@@ -307,6 +312,9 @@ internal sealed class SessionCollector
 
         lock (_sync)
         {
+            if (IsClosed)
+                return false;
+
             var kept = 0;
 
             for (var i = 0; i < _writers.Count; i++)
@@ -369,7 +377,6 @@ internal sealed class SessionCollector
 
                 ReleaseEvents(head.Count);
                 Interlocked.Increment(ref _droppedChunks);
-                Interlocked.Decrement(ref _totalChunks);
 
                 expired ??= new List<Chunk>();
                 expired.Add(head);
@@ -385,29 +392,18 @@ internal sealed class SessionCollector
 
     private void Recycle(Chunk chunk)
     {
-        if (Volatile.Read(ref _snapshotsInFlight) > 0)
-            lock (_sync)
-            {
-                if (Volatile.Read(ref _snapshotsInFlight) > 0)
-                {
-                    if (_quarantine.Count < Math.Max(MinQuarantineChunks, Volatile.Read(ref _totalChunks)))
-                        _quarantine.Add(chunk);
-
-                    return;
-                }
-            }
-
-        _pool.Return(chunk);
-    }
-
-    private void RegisterChunk(Chunk chunk)
-    {
         lock (_sync)
         {
-            _chunks.Add(chunk);
-            _active.Add(chunk);
-            Interlocked.Increment(ref _totalChunks);
+            if (_snapshotsInFlight > 0)
+            {
+                if (_quarantine.Count < Math.Max(MinQuarantineChunks, _chunks.Count))
+                    _quarantine.Add(chunk);
+
+                return;
+            }
         }
+
+        _pool.Return(chunk);
     }
 
     private void ReleaseEvents(long count)
@@ -450,7 +446,6 @@ internal sealed class SessionCollector
 
                 ReleaseEvents(dropped.Count);
                 Interlocked.Increment(ref _droppedChunks);
-                Interlocked.Decrement(ref _totalChunks);
 
                 toRecycle ??= new List<Chunk>();
                 toRecycle.Add(dropped);
@@ -464,25 +459,6 @@ internal sealed class SessionCollector
             Recycle(chunk);
 
         return true;
-    }
-
-    private bool TryDropOldestChunk(out Chunk? dropped)
-    {
-        lock (_sync)
-        {
-            if (!TryDropOldestChunkLocked(out dropped))
-                return false;
-        }
-
-        if (dropped is not null)
-        {
-            ReleaseEvents(dropped.Count);
-            Interlocked.Increment(ref _droppedChunks);
-            Interlocked.Decrement(ref _totalChunks);
-            MarkOverflow(OverflowReason.MaxTotalChunks);
-        }
-
-        return dropped is not null;
     }
 
     private bool TryDropOldestChunkLocked(out Chunk? dropped)
@@ -522,18 +498,21 @@ internal sealed class SessionCollector
     {
         lock (_sync)
         {
+            if (_snapshotsInFlight != 0)
+                throw new InvalidOperationException("Cannot clear during a snapshot.");
+
+            foreach (var writer in _writers)
+                writer.Detach();
             _chunks.Clear();
+            _nextSweepTimestamp = 0;
+            Volatile.Write(ref _closed, 0);
             _inactive.Clear();
             _active.Clear();
-            _quarantine.Clear();
             _writers.Clear();
             _threadNames.Clear();
-            Volatile.Write(ref _snapshotsInFlight, 0);
             Volatile.Write(ref _snapshotDiscardedChunks, 0L);
-            Volatile.Write(ref _closed, 0);
             Volatile.Write(ref _overflowed, 0);
             Volatile.Write(ref _totalEvents, 0L);
-            Volatile.Write(ref _totalChunks, 0);
             Volatile.Write(ref _droppedEvents, 0L);
             Volatile.Write(ref _droppedChunks, 0L);
             Volatile.Write(ref _sampledOutEvents, 0L);

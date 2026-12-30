@@ -33,7 +33,6 @@ internal sealed class ThreadWriter
     private int _rateWindowCount;
     private long _rateWindowStart;
     private long _sequence;
-    private TicketBlock[]? _ticketBlocks;
 
     public ThreadWriter(SessionCollector collector, SamplingPolicy sampling, int trackId, long ownerKey = 0)
     {
@@ -42,7 +41,6 @@ internal sealed class ThreadWriter
         OwnerKey = ownerKey;
         collector.RegisterWriter(this);
         _sampling = sampling;
-        _chunk = Rent(collector);
 
         var threadName = Thread.CurrentThread.Name;
         if (!string.IsNullOrWhiteSpace(threadName))
@@ -103,6 +101,7 @@ internal sealed class ThreadWriter
         var chunk = _chunk;
         if (chunk is null || chunk.IsFull)
         {
+            _chunk = null;
             if (chunk is not null)
                 collector.MarkChunkInactive(chunk);
 
@@ -119,6 +118,7 @@ internal sealed class ThreadWriter
         if (!collector.TryAcceptEvent())
             return;
 
+        // Stop reads only the prefix published by Chunk.TryWrite.
         _lastTimestamp = now;
         if (chunk.TryWrite(new TraceEvent(id, now, kind, flowId, value)))
             _sequence++;
@@ -126,10 +126,7 @@ internal sealed class ThreadWriter
 
     private Chunk? Rent(SessionCollector collector)
     {
-        if (!collector.TryRentChunk(out var chunk) || chunk is null)
-            return null;
-
-        chunk.Assign(_ownerThreadId, _trackId, _sequence + 1);
+        collector.TryRentChunk(out var chunk, _ownerThreadId, _trackId, _sequence + 1);
         return chunk;
     }
 
@@ -155,25 +152,11 @@ internal sealed class ThreadWriter
             return true;
         }
 
-        if (NextTicket(tickets, slot) % everyN == 0)
+        if (tickets.Next(slot) % everyN == 0)
             return true;
 
         collector.RecordSampledOutEvent();
         return false;
-    }
-
-    private long NextTicket(SampleTicketPool tickets, int slot)
-    {
-        var blocks = _ticketBlocks ??= new TicketBlock[tickets.SlotCount];
-        ref var block = ref blocks[slot];
-
-        if (block.Next == block.End)
-        {
-            block.Next = tickets.RentBlock(slot);
-            block.End = block.Next + SampleTicketPool.BlockSize;
-        }
-
-        return block.Next++;
     }
 
     private bool ShouldAcceptRate(long timestamp, SessionCollector collector)
@@ -195,11 +178,5 @@ internal sealed class ThreadWriter
             return true;
 
         return collector.HandleRateLimitExceeded();
-    }
-
-    private struct TicketBlock
-    {
-        public long Next;
-        public long End;
     }
 }

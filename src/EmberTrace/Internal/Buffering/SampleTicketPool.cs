@@ -8,7 +8,6 @@ internal readonly struct SampleSlot(int index, int everyN)
 
 internal sealed class SampleTicketPool
 {
-    public const int BlockSize = 127;
     public const int GlobalSlot = 0;
     private readonly long[] _issued;
 
@@ -32,8 +31,8 @@ internal sealed class SampleTicketPool
         return _slotsById.TryGetValue(id, out slot);
     }
 
-    public long RentBlock(int slot)
+    public long Next(int slot)
     {
-        return Interlocked.Add(ref _issued[slot], BlockSize) - BlockSize;
+        return Interlocked.Increment(ref _issued[slot]) - 1;
     }
 }
