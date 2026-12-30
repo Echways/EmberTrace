@@ -749,8 +749,7 @@
             </summary>
             <remarks>With
                 <see cref="F:EmberTrace.Sessions.OverflowPolicy.DropOldest"/>
-                a live thread is never refused a chunk, so the session may exceed the limit by up to one chunk per live
-                thread.
+                a writer drops events if all chunks are active. Snapshots and pooled chunks require additional memory.
             </remarks>
         </member>
         <member name="P:EmberTrace.Sessions.SessionOptions.MaxTotalEvents">

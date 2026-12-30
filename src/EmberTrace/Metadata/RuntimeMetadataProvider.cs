@@ -26,27 +26,29 @@ internal sealed class RuntimeMetadataProvider : ITraceMetadataProvider
 
     public bool TryRegister(int id, string name, string category, out string owner)
     {
-        while (true)
+        if (_entries.TryGetValue(id, out var current))
         {
-            if (_entries.TryGetValue(id, out var current))
+            owner = current.Name;
+            return string.Equals(owner, name, StringComparison.Ordinal);
+        }
+
+        lock (_entries)
+        {
+            if (_entries.TryGetValue(id, out current))
             {
                 owner = current.Name;
-                return string.Equals(current.Name, name, StringComparison.Ordinal);
+                return string.Equals(owner, name, StringComparison.Ordinal);
             }
 
             var limit = MaxEntries;
-            if (limit != 0 && Volatile.Read(ref _count) >= limit)
+            if (limit == 0 || _count < limit)
             {
-                owner = name;
-                return true;
+                _entries[id] = new TraceMeta(id, name, category);
+                _count++;
             }
 
-            if (_entries.TryAdd(id, new TraceMeta(id, name, category)))
-            {
-                Interlocked.Increment(ref _count);
-                owner = name;
-                return true;
-            }
+            owner = name;
+            return true;
         }
     }
 }

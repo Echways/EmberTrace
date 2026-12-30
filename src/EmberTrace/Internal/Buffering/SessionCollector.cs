@@ -30,7 +30,6 @@ internal sealed class SessionCollector
     private long _droppedEvents;
     private long _nextSweepTimestamp;
     private int _overflowed;
-    private long _sampledOutEvents;
     private long _snapshotDiscardedChunks;
     private int _snapshotsInFlight;
 
@@ -52,7 +51,7 @@ internal sealed class SessionCollector
             _maxTotalChunks = chunks > int.MaxValue ? int.MaxValue : (int)Math.Max(1, chunks);
         }
 
-        _reclaimsDeadWriters = _policy == OverflowPolicy.DropOldest && (_retentionTicks > 0 || _maxTotalChunks > 0);
+        _reclaimsDeadWriters = _retentionTicks > 0 || _maxTotalChunks > 0 || _maxTotalEvents > 0;
         _sweepIntervalTicks =
             _retentionTicks > 0 ? Math.Min(_retentionTicks, Timestamp.Frequency) : Timestamp.Frequency;
     }
@@ -83,7 +82,6 @@ internal sealed class SessionCollector
     public bool WasOverflow => Volatile.Read(ref _overflowed) == 1;
     public long DroppedEvents => Interlocked.Read(ref _droppedEvents);
     public long DroppedChunks => Interlocked.Read(ref _droppedChunks);
-    public long SampledOutEvents => Interlocked.Read(ref _sampledOutEvents);
     public long SnapshotDiscardedChunks => Interlocked.Read(ref _snapshotDiscardedChunks);
 
     public ChunkCapture[] BeginSnapshot()
@@ -207,11 +205,6 @@ internal sealed class SessionCollector
             Close();
 
         return false;
-    }
-
-    public void RecordSampledOutEvent()
-    {
-        Interlocked.Increment(ref _sampledOutEvents);
     }
 
     public void RegisterThreadName(int threadId, string name)
@@ -515,7 +508,6 @@ internal sealed class SessionCollector
             Volatile.Write(ref _totalEvents, 0L);
             Volatile.Write(ref _droppedEvents, 0L);
             Volatile.Write(ref _droppedChunks, 0L);
-            Volatile.Write(ref _sampledOutEvents, 0L);
         }
     }
 

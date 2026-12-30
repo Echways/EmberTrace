@@ -1,20 +1,21 @@
+using EmberTrace.Internal;
+
 namespace EmberTrace.Tracing;
 
 public readonly ref struct Scope
 {
     private readonly int _id;
-    private readonly long _session;
-    private readonly Profiler? _profiler;
+    private readonly ProfilingState? _state;
 
-    internal Scope(int id, Profiler? profiler, long session)
+    internal Scope(int id, ProfilingState state)
     {
         _id = id;
-        _profiler = profiler;
-        _session = session;
+        _state = state;
     }
 
     public void Dispose()
     {
-        _profiler?.EndScope(_id, _session);
+        if (_state is { } state && !state.Collector.IsClosed)
+            Profiler.EndScope(_id, state);
     }
 }

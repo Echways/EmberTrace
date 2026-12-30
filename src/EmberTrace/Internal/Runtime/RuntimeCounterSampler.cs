@@ -1,6 +1,5 @@
 using EmberTrace.Internal.Time;
 using EmberTrace.Sessions;
-using EmberTrace.Tracing;
 
 namespace EmberTrace.Internal.Runtime;
 
@@ -15,14 +14,14 @@ internal sealed class RuntimeCounterSampler : IRuntimeCounterSink, IDisposable
     private readonly RuntimeCounterCollector _collector;
     private readonly TimeSpan _interval;
     private readonly SystemRuntimeMetrics _metrics;
-    private readonly Profiler _profiler;
+    private readonly ProfilingState _state;
     private readonly ManualResetEventSlim _stop = new(false);
 
     private Thread? _thread;
 
-    public RuntimeCounterSampler(Profiler profiler, RuntimeCounters enabled, TimeSpan interval)
+    public RuntimeCounterSampler(ProfilingState state, RuntimeCounters enabled, TimeSpan interval)
     {
-        _profiler = profiler;
+        _state = state;
         _interval = Clamp(interval);
         _metrics = new SystemRuntimeMetrics((enabled & RuntimeCounters.Exceptions) != 0);
         _collector = new RuntimeCounterCollector(enabled, _metrics);
@@ -30,13 +29,19 @@ internal sealed class RuntimeCounterSampler : IRuntimeCounterSink, IDisposable
 
     public void Counter(int id, long value, long timestamp)
     {
-        _profiler.WriteRuntime(id, TraceEventKind.Counter, value, timestamp);
+        Write(id, TraceEventKind.Counter, value, timestamp);
     }
 
     public void Span(int id, long startTimestamp, long endTimestamp)
     {
-        _profiler.WriteRuntime(id, TraceEventKind.Begin, 0, startTimestamp);
-        _profiler.WriteRuntime(id, TraceEventKind.End, 0, endTimestamp);
+        Write(id, TraceEventKind.Begin, 0, startTimestamp);
+        Write(id, TraceEventKind.End, 0, endTimestamp);
+    }
+
+    private void Write(int id, TraceEventKind kind, long value, long timestamp)
+    {
+        if (!_state.Collector.IsClosed)
+            _state.GetWriter().WriteAt(id, kind, 0, value, timestamp);
     }
 
     public void Start()
@@ -48,8 +53,8 @@ internal sealed class RuntimeCounterSampler : IRuntimeCounterSink, IDisposable
             Priority = ThreadPriority.BelowNormal
         };
 
+        thread.UnsafeStart();
         _thread = thread;
-        thread.Start();
     }
 
     public bool Stop()

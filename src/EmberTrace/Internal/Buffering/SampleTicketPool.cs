@@ -31,6 +31,22 @@ internal sealed class SampleTicketPool
         return _slotsById.TryGetValue(id, out slot);
     }
 
+    // Ticket zero and every Nth ticket after it are retained. Deriving the
+    // complement at snapshot time avoids a second shared write on each skip.
+    public long CountSkipped(int globalEveryN)
+    {
+        var count = globalEveryN > 1 ? Skipped(GlobalSlot, globalEveryN) : 0;
+        foreach (var slot in _slotsById.Values)
+            count += Skipped(slot.Index, slot.EveryN);
+        return count;
+    }
+
+    private long Skipped(int slot, int everyN)
+    {
+        var issued = Volatile.Read(ref _issued[slot]);
+        return issued == 0 ? 0 : issued - 1 - (issued - 1) / everyN;
+    }
+
     public long Next(int slot)
     {
         return Interlocked.Increment(ref _issued[slot]) - 1;
