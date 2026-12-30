@@ -9,6 +9,22 @@ public class RunSetComparisonTests
     private const int Scope = 1;
 
     [TestMethod]
+    [DataRow(19_000, ScopeChange.Unchanged)]
+    [DataRow(21_000, ScopeChange.Unchanged)]
+    [DataRow(18_999, ScopeChange.Improved)]
+    [DataRow(21_001, ScopeChange.Regressed)]
+    public void Compare_FivePercentBoundary_IsInclusive(int ticks, ScopeChange expected)
+    {
+        var a = Arm("A", 0, sampler: _ => 20_000);
+        var b = Arm("B", 0, sampler: _ => ticks);
+        var verdict = Compare(a, b, new ComparisonOptions { BootstrapIterations = 11 }).Scopes.Single();
+
+        Assert.AreEqual(expected, verdict.Change);
+        Assert.AreEqual(verdict.ChangePercent, verdict.CiLowPercent);
+        Assert.AreEqual(verdict.ChangePercent, verdict.CiHighPercent);
+    }
+
+    [TestMethod]
     public void Compare_IdenticalArms_IsUnchanged()
     {
         var verdict = Compare(Arm("A", 1_000), Arm("B", 1_000)).Scopes.Single();
@@ -229,6 +245,14 @@ public class RunSetComparisonTests
     }
 
     [TestMethod]
+    public void Compare_UndefinedStatistic_Throws()
+    {
+        var options = new ComparisonOptions { Statistic = (Statistic)99 };
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Compare([], [], options));
+    }
+
+    [TestMethod]
     public void Compare_NonPositiveBootstrapIterations_Throws()
     {
         var options = new ComparisonOptions { BootstrapIterations = 0 };
@@ -239,6 +263,8 @@ public class RunSetComparisonTests
     [TestMethod]
     [DataRow(-1.0)]
     [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    [DataRow(double.NegativeInfinity)]
     public void Compare_InvalidThreshold_Throws(double threshold)
     {
         var options = new ComparisonOptions { ChangeThresholdPercent = threshold };

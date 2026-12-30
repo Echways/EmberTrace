@@ -63,9 +63,13 @@ public sealed class RunSetComparison
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.BootstrapIterations, nameof(options));
 
-        if (!(options.ChangeThresholdPercent >= 0))
+        if (!Enum.IsDefined(options.Statistic))
+            throw new ArgumentOutOfRangeException(nameof(options), options.Statistic,
+                "Statistic must be Median or Mean.");
+
+        if (!double.IsFinite(options.ChangeThresholdPercent) || options.ChangeThresholdPercent < 0)
             throw new ArgumentOutOfRangeException(nameof(options), options.ChangeThresholdPercent,
-                "ChangeThresholdPercent must not be negative.");
+                "ChangeThresholdPercent must be finite and non-negative.");
     }
 
     private static List<IndexedRun> Filter(IReadOnlyList<TraceRun> runs, ComparisonOptions options,
@@ -148,7 +152,7 @@ public sealed class RunSetComparison
         if (baseline == 0)
             return Inconclusive("the baseline value is zero");
 
-        var change = (ClusterBootstrap.Median(valuesB) / baseline - 1) * 100;
+        var change = ClusterBootstrap.ChangePercent(baseline, ClusterBootstrap.Median(valuesB));
         var p = MannWhitney.TwoSidedP(valuesA, valuesB);
         var (low, high) = ClusterBootstrap.RatioInterval(
             Group(rowsA), Group(rowsB), options.BootstrapIterations, options.Seed ^ id, options.ConfidenceLevel);
