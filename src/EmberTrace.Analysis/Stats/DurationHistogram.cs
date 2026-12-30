@@ -56,7 +56,7 @@ public sealed class DurationHistogram
         if (Count == 0)
             return 0;
 
-        var rank = (long)Math.Ceiling(percentile / 100.0 * Count);
+        var rank = (long)Math.Ceiling(percentile * Count / 100.0);
         if (rank < 1)
             rank = 1;
 
