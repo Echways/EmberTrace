@@ -11,7 +11,8 @@ internal static class CallTreeBuilder
     {
         var conv = TickConverter.FromSession(session);
 
-        var roots = new Dictionary<int, MutableNode>(8);
+        var globalRoot = new MutableNode(0);
+        var roots = groupByThread ? new Dictionary<int, MutableNode>(8) : null;
         var hotspots = new Dictionary<int, HotAgg>(256);
         var reader = new ScopeReader(session, strict, session.Options.OnMismatchedEnd);
 
@@ -19,7 +20,9 @@ internal static class CallTreeBuilder
         {
             if (step.Kind == ScopeStepKind.Open)
             {
-                var parentNode = step.ParentTag is TreeFrame parent ? parent.Node : GetRoot(roots, step.TrackId);
+                var parentNode = step.ParentTag is TreeFrame parent
+                    ? parent.Node
+                    : roots is null ? globalRoot : GetRoot(roots, step.TrackId);
                 var node = parentNode.GetOrAddChild(step.Id);
                 node.Count++;
                 step.Tag = new TreeFrame(node);
@@ -59,41 +62,33 @@ internal static class CallTreeBuilder
             agg.Samples.Add(inclusive);
         }
 
-        foreach (var track in reader.Tracks)
-            GetRoot(roots, track.Key);
-
-        var threadList = new List<ThreadTrace>(roots.Count);
-        foreach (var kv in roots)
+        var threadList = new List<ThreadTrace>();
+        if (roots is not null)
         {
-            var threadId = reader.Tracks.TryGetValue(kv.Key, out var id) ? id : kv.Key;
+            foreach (var track in reader.Tracks)
+                GetRoot(roots, track.Key);
 
-            threadList.Add(new ThreadTrace
+            threadList.EnsureCapacity(roots.Count);
+            foreach (var kv in roots)
             {
-                TrackId = kv.Key,
-                ThreadId = threadId,
-                Name = session.ThreadNames.TryGetValue(threadId, out var name) ? name : null,
-                Root = Freeze(kv.Value, conv)
-            });
+                MergeInto(globalRoot, kv.Value);
+                var threadId = reader.Tracks.TryGetValue(kv.Key, out var id) ? id : kv.Key;
+
+                threadList.Add(new ThreadTrace
+                {
+                    TrackId = kv.Key,
+                    ThreadId = threadId,
+                    Name = session.ThreadNames.TryGetValue(threadId, out var name) ? name : null,
+                    Root = Freeze(kv.Value, conv)
+                });
+            }
+
+            threadList.Sort((a, b) => a.TrackId.CompareTo(b.TrackId));
         }
 
-        threadList.Sort((a, b) => a.TrackId.CompareTo(b.TrackId));
-
-        var globalRoot = new MutableNode(0);
-        foreach (var root in roots.Values)
-            MergeInto(globalRoot, root);
-
         var globalFrozen = Freeze(globalRoot, conv);
-
         if (!groupByThread)
-            threadList = new List<ThreadTrace>
-            {
-                new()
-                {
-                    TrackId = 0,
-                    ThreadId = 0,
-                    Root = globalFrozen
-                }
-            };
+            threadList.Add(new ThreadTrace { TrackId = 0, ThreadId = 0, Root = globalFrozen });
 
         var hotList = new List<HotspotRow>(hotspots.Count);
         foreach (var kv in hotspots)
