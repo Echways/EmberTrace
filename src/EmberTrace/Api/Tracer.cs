@@ -232,16 +232,53 @@ public readonly struct AsyncScope : IAsyncDisposable
         _context.Set(_scopeId);
     }
 
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public TTask Track<TTask>(TTask task) where TTask : Task
+    {
+        RestoreParent();
+        if (task is null || task.IsCompleted)
+            Close();
+        else
+            _ = task.ContinueWith(static (_, state) => ((AsyncScope)state!).Close(), this,
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        return task!;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ValueTask Track(ValueTask task)
+    {
+        if (!task.IsCompleted)
+            return new ValueTask(Track(task.AsTask()));
+
+        RestoreParent();
+        Close();
+        return task;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ValueTask<T> Track<T>(ValueTask<T> task)
+    {
+        if (!task.IsCompleted)
+            return new ValueTask<T>(Track(task.AsTask()));
+
+        RestoreParent();
+        Close();
+        return task;
+    }
+
+    private void RestoreParent()
+    {
+        if (_restoresContext && _context?.Current == _scopeId)
+            _context.Set(_parentScopeId);
+    }
+
+    private void Close() => _profiler?.EndAsyncScope(_id, _scopeId, _parentScopeId, _session);
+
     public ValueTask DisposeAsync()
     {
-        if (_profiler is not null)
-        {
-            if (_restoresContext && _context!.Current == _scopeId)
-                _context.Set(_parentScopeId);
-
-            _profiler.EndAsyncScope(_id, _scopeId, _parentScopeId, _session);
-        }
-
+        RestoreParent();
+        Close();
         return ValueTask.CompletedTask;
     }
 }

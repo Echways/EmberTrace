@@ -6,6 +6,24 @@ namespace EmberTrace.Generator.Tests;
 public class TraceDecoratorGeneratorTests
 {
     [TestMethod]
+    public void DistinctInheritedSlots_AreNotSilentlyMerged()
+    {
+        var output = GeneratorTestHost.Run("""
+            using EmberTrace.Abstractions.Attributes;
+            public interface IA { int Get(); }
+            public interface IB { int Get(); }
+            public interface IC : IA, IB { }
+            [Trace] public class C : IC
+            {
+                int IA.Get() => 1;
+                int IB.Get() => 2;
+            }
+            """);
+
+        Assert.IsTrue(output.Diagnostics.Any(d => d.Id == "ETG016"));
+    }
+
+    [TestMethod]
     [DataRow(": IA, IB", "", 1)]
     [DataRow("", "", 1)]
     [DataRow(": IA, IB", "(Interface = typeof(IA))", 0)]
@@ -79,9 +97,9 @@ public class TraceDecoratorGeneratorTests
         StringAssert.Contains(source, "public sealed class TracedOrderService : global::Acme.IOrderService");
         StringAssert.Contains(source, "private readonly global::Acme.IOrderService _inner;");
         StringAssert.Contains(source, "public int Count { get => _inner.Count; }");
-        StringAssert.Contains(source, "return _inner.Price(quantity);");
+        StringAssert.Contains(source, "return this._inner.Price(quantity);");
         StringAssert.Contains(source,
-            "=> global::EmberTrace.Tracer.IsRunning ? PlaceAsync__EmberTraceTraced(quantity) : _inner.PlaceAsync(quantity);");
+            "return __emberTraceScope.Track(this._inner.PlaceAsync(quantity));");
     }
 
     [TestMethod]

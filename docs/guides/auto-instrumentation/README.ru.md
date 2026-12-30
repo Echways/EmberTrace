@@ -59,31 +59,31 @@ public sealed partial class OrderService
 public partial int Sum(int a, int b)
 {
     using var __emberTraceScope = global::EmberTrace.Tracer.Scope(160062063);
-    return SumCore(a, b);
+    return this.SumCore(a, b);
 }
 ```
 
-Асинхронные методы получают обёртку, которая намеренно **не** `async`. Она ветвится по
-`Tracer.IsRunning` и напрямую перенаправляет в core, поэтому при выключенной записи стейт-машина не
-строится вообще:
+Обёртка вызывает `Core` на исходном экземпляре. Это важно для изменяемых структур.
+При выключенной записи она сразу возвращает результат вызова.
 
 ```csharp
 public partial global::System.Threading.Tasks.Task<int> GetAsync(int id)
-    => global::EmberTrace.Tracer.IsRunning ? GetAsync__EmberTraceTraced(id) : GetAsyncCore(id);
-
-[global::System.Diagnostics.DebuggerNonUserCode]
-private async global::System.Threading.Tasks.Task<int> GetAsync__EmberTraceTraced(int id)
 {
-    await using var __emberTraceScope = global::EmberTrace.Tracer.MethodScopeAsync(814080860);
-    return await GetAsyncCore(id).ConfigureAwait(false);
+    if (!global::EmberTrace.Tracer.IsRunning)
+        return this.GetAsyncCore(id);
+
+    var __emberTraceScope = global::EmberTrace.Tracer.ScopeAsync(814080860);
+    try
+    {
+        return __emberTraceScope.Track(this.GetAsyncCore(id));
+    }
+    catch
+    {
+        __emberTraceScope.DisposeAsync().GetAwaiter().GetResult();
+        throw;
+    }
 }
 ```
-
-`MethodScopeAsync` — это `ScopeAsync` для scope, покрывающего весь `async`-метод: он пропускает
-восстановление контекста, которое рантайм и так выполняет при выходе из метода. Не вызывайте его вручную.
-
-`[DebuggerNonUserCode]` стоит только на хелпере: шаг внутрь трассируемого метода приводит в ваше тело
-`…Core`, а сама обёртка остаётся видимой для Just My Code, потому что это объявление *и есть* ваш метод.
 
 ![Сгенерированная обёртка: синхронный и асинхронный `[Trace]`-методы `OrderService` из `obj/`](../../assets/auto-instrumentation-generated-code.png)
 
@@ -109,17 +109,13 @@ private async global::System.Threading.Tasks.Task<int> GetAsync__EmberTraceTrace
 Следствие стоит проговорить прямо: **добавление второй перегрузки переименовывает — и переопределяет id
 — первой**. Там, где id обязан пережить рефакторинг, ставьте `[Trace("…")]`.
 
-## Асимметрия синхронного throw
+## Завершение операции
 
-Если `…Core` сам не `async` и бросает до первого `await`, нетрассируемый путь пробросит исключение
-синхронно, а трассируемый вернёт faulted task. Так ведёт себя любой рукописный быстрый путь; это
-задокументировано, а не замазано.
-
-## `ConfigureAwait(false)`
-
-Сгенерированный хелпер ждёт с `ConfigureAwait(false)`, поэтому продолжение, закрывающее scope, не
-захватывает контекст синхронизации. На парность событий это не влияет: `AsyncScope` несёт
-`scopeId`/`parentScopeId` — ровно для этого он и существует.
+Если `Core` выбрасывает исключение до возврата задачи, вызывающий код получает его синхронно.
+Обёртка возвращает исходный `Task`, сохраняя отмену и все ошибки `Task.WhenAll`.
+Для незавершённого `ValueTask` она один раз вызывает `AsTask()`. Родительский контекст
+восстанавливается сразу. Закрытие области выполняется при завершении операции и может
+отстать от продолжения вызывающего кода, если планировщик поставил его в очередь.
 
 ## Неподдерживаемые формы
 
@@ -131,6 +127,7 @@ private async global::System.Threading.Tasks.Task<int> GetAsync__EmberTraceTrace
 | Содержащий или внешний тип не `partial` | `ETG013` |
 | `[Trace]` на классе без однозначного интерфейса | `ETG014` |
 | Член интерфейса неподдерживаемой формы проксируется декоратором без трассировки | `ETG015` (info) |
+| Декоратор не может сохранить контракт. Проверьте вложенность, выбранный интерфейс, совпадающие члены базовых интерфейсов, статические абстрактные члены и свойства с init. | `ETG016` |
 
 `IAsyncEnumerable<T>` отложен, а не отвергнут навсегда: scope там охватывал бы весь перебор, а не вызов,
 и это отдельное семантическое решение.
@@ -170,7 +167,7 @@ public sealed class TracedInventoryService : global::Acme.IInventoryService
     public int Reserve(int quantity)
     {
         using var __emberTraceScope = global::EmberTrace.Tracer.Scope(1404967604);
-        return _inner.Reserve(quantity);
+        return this._inner.Reserve(quantity);
     }
 
     public int Available { get => _inner.Available; }
@@ -202,27 +199,13 @@ public sealed class TracedInventoryService : global::Acme.IInventoryService
 
 ## Миграция существующего кода — `ETA004`
 
-`ETA004` (info) отмечает не-partial метод, тело которого начинается с ручного `Tracer.Scope` /
-`Tracer.ScopeAsync` — это ровно тот метод, который должен стать `[Trace] partial`. Фикс переименовывает
-его в `…Core`, делает `private`, убирает ручной `using` и вставляет над ним объявление
-`[Trace] partial`. Fix All мигрирует целый слой сервисов одним действием.
+Анализатор предлагает преобразование в подходящем `partial`-типе, когда аргумент области —
+ненулевая целочисленная константа и код ниже не использует переменную области.
+Исправление сохраняет идентификатор в полностью квалифицированном атрибуте
+`[global::EmberTrace.Abstractions.Attributes.TraceAttribute(Id = 42)]` и переносит тело в `Core`.
 
-Фикс намеренно **не** добавляет директиву `using EmberTrace.Abstractions.Attributes;` и не помечает
-содержащий тип как `partial`: и то и другое затем сообщается через `ETG010`/`ETG013` со своими фиксами
-компилятора, а попытка сделать всё три вещи в одном code action делает Fix All хрупким.
-
-## Накладные расходы
-
-Замерено на `benchmarks/EmberTrace.Benchmarks` (BenchmarkDotNet 0.15.8, .NET 10.0.11, Intel Core i5-12450H),
-10 000 операций на вызов бенчмарка, сессия не запущена:
-
-| Бенчмарк | Среднее | Аллокации |
-|----------|---------|-----------|
-| `Trace_Sync_SessionStopped` | 5.20 us | — |
-| `Trace_Async_SessionStopped` | 12.01 us | 72 B |
-
-72 байта — это собственная стейт-машина метода бенчмарка, а не аллокация на вызов: при остановленной
-сессии асинхронная обёртка вообще не входит в `async`-метод.
+Для измерения накладных расходов используйте `HotPathBenchmarks` в Release на целевой машине.
+Сравнивайте прогоны с одинаковой конфигурацией записи.
 
 ## См. также
 

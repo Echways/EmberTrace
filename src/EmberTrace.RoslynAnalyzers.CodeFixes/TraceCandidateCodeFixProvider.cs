@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Composition;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -29,25 +30,28 @@ public sealed class TraceCandidateCodeFixProvider : CodeFixProvider
         if (root is null)
             return;
 
-        if (root.FindNode(context.Diagnostics[0].Location.SourceSpan, getInnermostNodeForTie: true)
-                .FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { Body: not null } method)
+        if (!context.Diagnostics[0].Properties.TryGetValue("TraceId", out var traceId)
+            || !int.TryParse(traceId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+            || root.FindNode(context.Diagnostics[0].Location.SourceSpan, getInnermostNodeForTie: true)
+                .FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { Body.Statements.Count: > 0 } method)
             return;
 
         context.RegisterCodeFix(
             CodeAction.Create(
                 "Instrument with [Trace]",
-                token => Apply(context.Document, root, method),
+                token => Apply(context.Document, root, method, id),
                 nameof(TraceCandidateCodeFixProvider)),
             context.Diagnostics[0]);
     }
 
-    private static Task<Document> Apply(Document document, SyntaxNode root, MethodDeclarationSyntax method)
+    private static Task<Document> Apply(
+        Document document, SyntaxNode root, MethodDeclarationSyntax method, int id)
     {
         return Task.FromResult(document.WithSyntaxRoot(
-            root.ReplaceNode(method, new SyntaxNode[] { Declaration(method), Core(method) })));
+            root.ReplaceNode(method, new SyntaxNode[] { Declaration(method, id), Core(method) })));
     }
 
-    private static MethodDeclarationSyntax Declaration(MethodDeclarationSyntax method)
+    private static MethodDeclarationSyntax Declaration(MethodDeclarationSyntax method, int id)
     {
         var modifiers = method.Modifiers.Where(static modifier => !modifier.IsKind(SyntaxKind.AsyncKeyword)).ToList();
 
@@ -56,13 +60,18 @@ public sealed class TraceCandidateCodeFixProvider : CodeFixProvider
 
         modifiers.Add(SyntaxFactory.Token(SyntaxKind.PartialKeyword));
 
+        var trace = SyntaxFactory.Attribute(
+            SyntaxFactory.ParseName("global::EmberTrace.Abstractions.Attributes.TraceAttribute"),
+            SyntaxFactory.AttributeArgumentList(SyntaxFactory.SingletonSeparatedList(
+                SyntaxFactory.AttributeArgument(SyntaxFactory.ParseExpression(id.ToString(CultureInfo.InvariantCulture)))
+                    .WithNameEquals(SyntaxFactory.NameEquals(SyntaxFactory.IdentifierName("Id"))))));
+
         return method
             .WithModifiers(SyntaxFactory.TokenList(modifiers))
             .WithBody(null)
             .WithExpressionBody(null)
             .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken))
-            .AddAttributeLists(SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(
-                SyntaxFactory.Attribute(SyntaxFactory.ParseName("Trace")))))
+            .AddAttributeLists(SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(trace)))
             .WithAdditionalAnnotations(Formatter.Annotation);
     }
 
@@ -75,7 +84,7 @@ public sealed class TraceCandidateCodeFixProvider : CodeFixProvider
             .Prepend(SyntaxKind.PrivateKeyword);
 
         return method
-            .WithIdentifier(SyntaxFactory.Identifier(method.Identifier.Text + "Core"))
+            .WithIdentifier(SyntaxFactory.Identifier(method.Identifier.ValueText + "Core"))
             .WithModifiers(SyntaxFactory.TokenList(kinds.Select(static kind => SyntaxFactory.Token(kind))))
             .WithBody(method.Body!.WithStatements(SyntaxFactory.List(method.Body.Statements.Skip(1))))
             .WithAttributeLists(default)

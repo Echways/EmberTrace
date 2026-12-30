@@ -7,6 +7,15 @@ namespace EmberTrace.Generator.Tests;
 public class TraceMethodNamingTests
 {
     [TestMethod]
+    public void IdenticalShortNamesInDifferentNamespaces_HaveDistinctIds()
+    {
+        var item = Item("Run", "Run`0()", "()");
+        var methods = TraceMethodNaming.Resolve([item, item with { Namespace = "Other" }]);
+
+        Assert.AreNotEqual(methods[0].Id, methods[1].Id);
+    }
+
+    [TestMethod]
     public void SingleMethod_IsNamedTypeDotMethod()
     {
         var resolved = TraceMethodNaming.Resolve([Item("GetAsync", "GetAsync`0(int)", "(int)")]);
@@ -82,7 +91,6 @@ public class TraceMethodNamingTests
             signatureKey,
             displaySignature,
             "public partial",
-            "private async",
             "void",
             TraceReturnKind.Void,
             string.Empty,

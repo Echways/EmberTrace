@@ -34,11 +34,6 @@ internal static class MethodSignature
         return string.Join(" ", parts);
     }
 
-    internal static string HelperModifiers(MethodDeclarationSyntax node)
-    {
-        return node.Modifiers.Any(SyntaxKind.StaticKeyword) ? "private static async" : "private async";
-    }
-
     internal static ImmutableArray<ParameterInfo> Parameters(IMethodSymbol method)
     {
         var builder = ImmutableArray.CreateBuilder<ParameterInfo>(method.Parameters.Length);
@@ -54,7 +49,7 @@ internal static class MethodSignature
     {
         return method.TypeParameters.Length == 0
             ? string.Empty
-            : "<" + string.Join(", ", method.TypeParameters.Select(p => p.Name)) + ">";
+            : "<" + string.Join(", ", method.TypeParameters.Select(p => Identifier(p.Name))) + ">";
     }
 
     internal static string Constraints(IMethodSymbol method)
@@ -92,7 +87,7 @@ internal static class MethodSignature
 
         return parts.Count == 0
             ? string.Empty
-            : " where " + parameter.Name + " : " + string.Join(", ", parts);
+            : " where " + Identifier(parameter.Name) + " : " + string.Join(", ", parts);
     }
 
     internal static ImmutableArray<string> TypeChain(INamedTypeSymbol type)
@@ -116,7 +111,7 @@ internal static class MethodSignature
     {
         var typeParameters = method.TypeParameters.Length == 0
             ? string.Empty
-            : "<" + string.Join(", ", method.TypeParameters.Select(p => p.Name)) + ">";
+            : "<" + string.Join(", ", method.TypeParameters.Select(p => Identifier(p.Name))) + ">";
 
         return typeParameters
                + "(" + string.Join(", ", method.Parameters.Select(p => p.Type.ToDisplayString(Short))) + ")";
@@ -160,8 +155,8 @@ internal static class MethodSignature
         };
 
         var name = type.TypeParameters.Length == 0
-            ? type.Name
-            : type.Name + "<" + string.Join(", ", type.TypeParameters.Select(p => p.Name)) + ">";
+            ? Identifier(type.Name)
+            : Identifier(type.Name) + "<" + string.Join(", ", type.TypeParameters.Select(p => Identifier(p.Name))) + ">";
 
         return prefix + "partial " + keyword + " " + name;
     }

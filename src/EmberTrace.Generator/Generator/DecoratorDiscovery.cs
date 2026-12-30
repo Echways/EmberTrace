@@ -18,7 +18,8 @@ internal readonly record struct DecoratorItem(
     LocationInfo? Location,
     int InterfaceCount,
     bool IsDisposable,
-    bool IsAsyncDisposable);
+    bool IsAsyncDisposable,
+    string? Unsupported = null);
 
 internal static class DecoratorDiscovery
 {
@@ -34,15 +35,34 @@ internal static class DecoratorDiscovery
         var candidates = type.Interfaces.Where(static candidate => !IsDisposal(candidate)).ToImmutableArray();
         var target = Target(context, candidates);
 
+        DecoratorItem Invalid(string? reason) => new(string.Empty, "public", type.Name, "Traced" + type.Name,
+            string.Empty, string.Empty, string.Empty, default, default, default, location, candidates.Length,
+            false, false, reason);
+
         if (target is null)
-            return new DecoratorItem(string.Empty, "public", type.Name, "Traced" + type.Name, string.Empty,
-                string.Empty, string.Empty, default, default, default, location, candidates.Length, false, false);
+            return Invalid(null);
+        if (!type.AllInterfaces.Contains(target, SymbolEqualityComparer.Default) || IsDisposal(target))
+            return Invalid(target.ToDisplayString());
+        if (type.ContainingType is not null)
+            return Invalid("nested class");
 
         var methods = ImmutableArray.CreateBuilder<TraceMethodItem>();
         var forwarded = ImmutableArray.CreateBuilder<string>();
         var untraced = ImmutableArray.CreateBuilder<string>();
 
+        var signatures = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in MembersOf(target))
+        {
+            if (member.DeclaredAccessibility != Accessibility.Public ||
+                member is IMethodSymbol { MethodKind: not MethodKind.Ordinary })
+                continue;
+
+            if (member.IsStatic && !member.IsAbstract)
+                continue;
+            if (member.IsStatic || !signatures.Add(MemberKey(member)) ||
+                member is IPropertySymbol { SetMethod.IsInitOnly: true })
+                return Invalid(member.ToDisplayString());
+
             switch (member)
             {
                 case IMethodSymbol { MethodKind: MethodKind.Ordinary } method
@@ -60,10 +80,12 @@ internal static class DecoratorDiscovery
                     forwarded.Add(ForwardEvent(@event));
                     break;
             }
+        }
 
         return new DecoratorItem(
             type.ContainingNamespace.IsGlobalNamespace ? string.Empty : type.ContainingNamespace.ToDisplayString(),
-            type.DeclaredAccessibility == Accessibility.Public ? "public" : "internal",
+            type.DeclaredAccessibility == Accessibility.Public && target.DeclaredAccessibility == Accessibility.Public
+                ? "public" : "internal",
             type.Name,
             "Traced" + type.Name,
             MethodSignature.Render(target),
@@ -85,8 +107,9 @@ internal static class DecoratorDiscovery
 
         if (item.InterfaceType.Length == 0)
         {
-            builder.Add(Diagnostic.Create(Diagnostics.AmbiguousInterface, origin, item.ClassName,
-                item.InterfaceCount));
+            builder.Add(item.Unsupported is null
+                ? Diagnostic.Create(Diagnostics.AmbiguousInterface, origin, item.ClassName, item.InterfaceCount)
+                : Diagnostic.Create(Diagnostics.UnsupportedDecorator, origin, item.ClassName, item.Unsupported));
             return builder.ToImmutable();
         }
 
@@ -109,16 +132,13 @@ internal static class DecoratorDiscovery
 
     private static IEnumerable<ISymbol> MembersOf(INamedTypeSymbol target)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
         foreach (var declaring in target.AllInterfaces.Insert(0, target))
         {
             if (IsDisposal(declaring))
                 continue;
 
             foreach (var member in declaring.GetMembers())
-                if (seen.Add(MemberKey(member)))
-                    yield return member;
+                yield return member;
         }
     }
 
@@ -153,13 +173,12 @@ internal static class DecoratorDiscovery
             MethodSignature.SignatureKey(method),
             MethodSignature.DisplaySignature(method),
             "public",
-            "private async",
             MethodSignature.Render(method.ReturnType),
             TraceMethodShape.ReturnKind(method),
             MethodSignature.TypeParameters(method),
             MethodSignature.Constraints(method),
             new EquatableArray<ParameterInfo>(MethodSignature.Parameters(method)),
-            "_inner." + method.Name,
+            "_inner." + MethodSignature.Identifier(method.Name),
             null,
             0,
             Category(type),
@@ -171,10 +190,12 @@ internal static class DecoratorDiscovery
         var parameters = MethodSignature.Parameters(method);
         var typeParameters = MethodSignature.TypeParameters(method);
 
-        return "public " + MethodSignature.Render(method.ReturnType) + " " + method.Name + typeParameters
+        var prefix = method.ReturnsByRef ? "ref " : method.ReturnsByRefReadonly ? "ref readonly " : string.Empty;
+        var name = MethodSignature.Identifier(method.Name);
+        return "public " + prefix + MethodSignature.Render(method.ReturnType) + " " + name + typeParameters
                + "(" + string.Join(", ", parameters.Select(p => p.Declaration)) + ")"
                + MethodSignature.Constraints(method)
-               + " => _inner." + method.Name + typeParameters
+               + " => " + (prefix.Length == 0 ? "" : "ref ") + "this._inner." + name + typeParameters
                + "(" + string.Join(", ", parameters.Select(p => p.Argument)) + ");";
     }
 
@@ -183,29 +204,30 @@ internal static class DecoratorDiscovery
         var name = property.IsIndexer
             ? "this[" + string.Join(", ", property.Parameters.Select(p =>
                 MethodSignature.Render(p.Type) + " " + MethodSignature.Identifier(p.Name))) + "]"
-            : property.Name;
+            : MethodSignature.Identifier(property.Name);
 
         var access = property.IsIndexer
-            ? "_inner[" + string.Join(", ", property.Parameters.Select(p =>
+            ? "this._inner[" + string.Join(", ", property.Parameters.Select(p =>
                 MethodSignature.Identifier(p.Name))) + "]"
-            : "_inner." + property.Name;
+            : "_inner." + name;
 
+        var prefix = property.ReturnsByRef ? "ref " : property.ReturnsByRefReadonly ? "ref readonly " : string.Empty;
         var accessors = new StringBuilder();
 
         if (property.GetMethod is not null)
-            accessors.Append(" get => ").Append(access).Append(';');
+            accessors.Append(" get => ").Append(prefix.Length == 0 ? "" : "ref ").Append(access).Append(';');
 
         if (property.SetMethod is not null)
             accessors.Append(" set => ").Append(access).Append(" = value;");
 
-        return "public " + MethodSignature.Render(property.Type) + " " + name + " {" + accessors + " }";
+        return "public " + prefix + MethodSignature.Render(property.Type) + " " + name + " {" + accessors + " }";
     }
 
     private static string ForwardEvent(IEventSymbol @event)
     {
-        return "public event " + MethodSignature.Render(@event.Type) + " " + @event.Name
-               + " { add => _inner." + @event.Name + " += value;"
-               + " remove => _inner." + @event.Name + " -= value; }";
+        return "public event " + MethodSignature.Render(@event.Type) + " " + MethodSignature.Identifier(@event.Name)
+               + " { add => _inner." + MethodSignature.Identifier(@event.Name) + " += value;"
+               + " remove => _inner." + MethodSignature.Identifier(@event.Name) + " -= value; }";
     }
 
     private static string TypeParametersOf(INamedTypeSymbol type)

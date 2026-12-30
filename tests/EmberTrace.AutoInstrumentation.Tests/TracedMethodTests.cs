@@ -15,6 +15,21 @@ public class TracedMethodTests
     }
 
     [TestMethod]
+    public void AsyncWrapper_PreservesReceiverExceptionsAndTaskIdentity()
+    {
+        var worker = new MutableWorker();
+        var task = Task.WhenAll(Task.FromException(new IOException()), Task.FromException(new FormatException()));
+        Tracer.Start();
+
+        Assert.AreSame(task, worker.Run(task));
+        Assert.HasCount(2, task.Exception!.InnerExceptions);
+        Assert.ThrowsExactly<ArgumentNullException>(() => { _ = worker.Run(null!); });
+
+        Assert.AreEqual(2, worker.Count);
+        Assert.AreEqual(4L, Tracer.Stop().EventCount);
+    }
+
+    [TestMethod]
     public void SyncMethod_ReturnsTheCoreResultInsideOneScope()
     {
         Tracer.Start(new SessionOptions());

@@ -2,10 +2,12 @@ namespace EmberTrace.Tracing;
 
 internal sealed class AsyncScopeContext
 {
-    private readonly AsyncLocal<long> _flowed = new();
+    private sealed record Frame(long Id);
+
+    private readonly AsyncLocal<Frame?> _flowed = new();
     private static long _nextId;
 
-    public long Current => _flowed.Value;
+    public long Current => _flowed.Value?.Id ?? 0;
 
     public static long NewId()
     {
@@ -13,5 +15,5 @@ internal sealed class AsyncScopeContext
         return id == 0 ? Interlocked.Increment(ref _nextId) : id;
     }
 
-    public void Set(long scopeId) => _flowed.Value = scopeId;
+    public void Set(long scopeId) => _flowed.Value = scopeId == 0 ? null : new Frame(scopeId);
 }

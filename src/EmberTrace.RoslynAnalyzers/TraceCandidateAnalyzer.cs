@@ -1,9 +1,11 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using EmberTrace.Generator.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace EmberTrace.RoslynAnalyzers;
 
@@ -44,32 +46,88 @@ public sealed class TraceCandidateAnalyzer : DiagnosticAnalyzer
     {
         var method = (MethodDeclarationSyntax)context.Node;
 
-        if (method.Modifiers.Any(SyntaxKind.PartialKeyword) || method.Body is not { Statements.Count: > 0 } body)
-            return;
-
-        if (!OpensWithTracerScope(context, body, tracerType))
+        if (method.Modifiers.Any(SyntaxKind.PartialKeyword)
+            || method.Body is not { Statements.Count: > 0 } body
+            || ((CSharpParseOptions)method.SyntaxTree.Options).LanguageVersion < LanguageVersion.CSharp9
+            || method.ContainsDirectives)
             return;
 
         if (context.SemanticModel.GetDeclaredSymbol(method, context.CancellationToken) is not { } symbol
+            || !CanSplitMethod(method, symbol)
             || !TraceMethodShape.CanWrap(symbol, method)
             || IsCoreOfATracedPartial(symbol)
-            || !symbol.ContainingType.GetMembers(symbol.Name + CoreSuffix).IsEmpty)
+            || symbol.ContainingType.Name == symbol.Name + CoreSuffix
+            || !symbol.ContainingType.GetMembers(symbol.Name + CoreSuffix).IsEmpty
+            || !TryGetScopeId(context, body, tracerType, out var id))
             return;
 
+        var properties = ImmutableDictionary<string, string?>.Empty
+            .Add("TraceId", id.ToString(CultureInfo.InvariantCulture));
         context.ReportDiagnostic(Diagnostic.Create(TraceCandidate, method.Identifier.GetLocation(),
-            method.Identifier.Text));
+            properties, method.Identifier.Text));
     }
 
-    private static bool OpensWithTracerScope(SyntaxNodeAnalysisContext context, BlockSyntax body,
-        INamedTypeSymbol tracerType)
+    private static bool CanSplitMethod(MethodDeclarationSyntax method, IMethodSymbol symbol)
     {
-        return body.Statements[0] is LocalDeclarationStatementSyntax declaration
-               && declaration.UsingKeyword.RawKind != 0
-               && declaration.Declaration.Variables.Count == 1
-               && declaration.Declaration.Variables[0].Initializer?.Value is InvocationExpressionSyntax invocation
-               && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol
-                   is IMethodSymbol { Name: "Scope" or "ScopeAsync" } scope
-               && SymbolEqualityComparer.Default.Equals(scope.ContainingType, tracerType);
+        if (method.Parent is not TypeDeclarationSyntax type
+            || type is not (ClassDeclarationSyntax or StructDeclarationSyntax)
+            || !type.Modifiers.Any(SyntaxKind.PartialKeyword)
+            || type.Modifiers.Any(SyntaxKind.FileKeyword)
+            || symbol.ContainingType.ContainingType is not null
+            || symbol.ContainingType.Arity != 0
+            || symbol.ContainingType.IsRefLikeType
+            || symbol.MethodKind != MethodKind.Ordinary
+            || symbol.Arity != 0
+            || symbol.IsExtensionMethod
+            || symbol.ReturnsByRef || symbol.ReturnsByRefReadonly
+            || (symbol.IsAsync && symbol.ReturnsVoid)
+            || method.Modifiers.Any(static modifier => modifier.Kind() is not (
+                SyntaxKind.PublicKeyword or SyntaxKind.PrivateKeyword
+                or SyntaxKind.ProtectedKeyword or SyntaxKind.InternalKeyword
+                or SyntaxKind.StaticKeyword or SyntaxKind.AsyncKeyword or SyntaxKind.ReadOnlyKeyword)))
+            return false;
+
+        return !method.Body!.DescendantNodes(static node =>
+                node is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
+            .Any(static node => node is YieldStatementSyntax)
+            && !symbol.GetAttributes().Any(static attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "EmberTrace.Abstractions.Attributes.TraceAttribute");
+    }
+
+    private static bool TryGetScopeId(SyntaxNodeAnalysisContext context, BlockSyntax body,
+        INamedTypeSymbol tracerType, out int id)
+    {
+        id = default;
+        var model = context.SemanticModel;
+        var token = context.CancellationToken;
+        if (body.Statements[0] is not LocalDeclarationStatementSyntax declaration
+            || !declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)
+            || declaration.Declaration.Variables.Count != 1
+            || declaration.Declaration.Variables[0] is not { Initializer.Value: InvocationExpressionSyntax invocation } variable
+            || invocation.ArgumentList.Arguments.Count != 1
+            || model.GetOperation(invocation, token) is not IInvocationOperation operation
+            || operation.TargetMethod is not { IsStatic: true, Name: "Scope" or "ScopeAsync" }
+            || !SymbolEqualityComparer.Default.Equals(operation.TargetMethod.ContainingType, tracerType)
+            || operation.Arguments.FirstOrDefault(static argument => argument.ArgumentKind == ArgumentKind.Explicit)
+                is not
+                {
+                    Parameter.Type.SpecialType: SpecialType.System_Int32,
+                    Value.ConstantValue: { HasValue: true, Value: int constantId }
+                }
+            || model.GetDeclaredSymbol(variable, token) is not ILocalSymbol local)
+            return false;
+
+        foreach (var identifier in body.DescendantNodes().OfType<IdentifierNameSyntax>())
+            if (identifier.Identifier.ValueText == local.Name && SymbolEqualityComparer.Default.Equals(
+                    model.GetSymbolInfo(identifier, token).Symbol, local))
+                return false;
+
+        // Zero asks the generator to synthesize an id.
+        if (constantId == 0)
+            return false;
+
+        id = constantId;
+        return true;
     }
 
     private static bool IsCoreOfATracedPartial(IMethodSymbol method)

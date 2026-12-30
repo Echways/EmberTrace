@@ -23,6 +23,9 @@ public class TraceCandidateTests
     [TestMethod]
     [DataRow("public int M(int a) => a;")]
     [DataRow("public void M() { }")]
+    [DataRow("public void M(int id) { using var scope = Tracer.Scope(id++); }")]
+    [DataRow("public void M() { using var scope = Tracer.Scope(0); }")]
+    [DataRow("public void M() { using var scope = Tracer.Scope(1); scope.Dispose(); }")]
     [DataRow("public int M(int a) { var x = a; using var scope = Tracer.Scope(1); return x; }")]
     [DataRow("public void M() { using (Tracer.Scope(1)) { } }")]
     [DataRow("public void M() { using var stream = new System.IO.MemoryStream(); }")]
@@ -70,7 +73,7 @@ public class TraceCandidateTests
         var fixedSource = await AnalyzerTestHost.ApplyFixAsync(
             new TraceCandidateAnalyzer(), new TraceCandidateCodeFixProvider(), Source(method));
 
-        StringAssert.Contains(fixedSource, "[Trace]");
+        StringAssert.Contains(fixedSource, "[global::EmberTrace.Abstractions.Attributes.TraceAttribute(Id = 1)]");
         StringAssert.Contains(fixedSource, expectedDeclaration);
         StringAssert.Contains(fixedSource, expectedCore);
         Assert.DoesNotContain("Tracer.Scope", fixedSource);

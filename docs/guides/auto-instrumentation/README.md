@@ -59,31 +59,31 @@ runs, so no fast path is needed:
 public partial int Sum(int a, int b)
 {
     using var __emberTraceScope = global::EmberTrace.Tracer.Scope(160062063);
-    return SumCore(a, b);
+    return this.SumCore(a, b);
 }
 ```
 
-Asynchronous methods get a wrapper that is deliberately **not** `async`. It branches on
-`Tracer.IsRunning` and forwards straight to the core, so no state machine is built when nothing is
-recording:
+The wrapper calls `Core` on the original receiver, which matters for mutable structs.
+When recording is off, it returns the result directly.
 
 ```csharp
 public partial global::System.Threading.Tasks.Task<int> GetAsync(int id)
-    => global::EmberTrace.Tracer.IsRunning ? GetAsync__EmberTraceTraced(id) : GetAsyncCore(id);
-
-[global::System.Diagnostics.DebuggerNonUserCode]
-private async global::System.Threading.Tasks.Task<int> GetAsync__EmberTraceTraced(int id)
 {
-    await using var __emberTraceScope = global::EmberTrace.Tracer.MethodScopeAsync(814080860);
-    return await GetAsyncCore(id).ConfigureAwait(false);
+    if (!global::EmberTrace.Tracer.IsRunning)
+        return this.GetAsyncCore(id);
+
+    var __emberTraceScope = global::EmberTrace.Tracer.ScopeAsync(814080860);
+    try
+    {
+        return __emberTraceScope.Track(this.GetAsyncCore(id));
+    }
+    catch
+    {
+        __emberTraceScope.DisposeAsync().GetAwaiter().GetResult();
+        throw;
+    }
 }
 ```
-
-`MethodScopeAsync` is `ScopeAsync` for a scope that covers a whole `async` method: it skips the
-context restore that the runtime performs anyway when the method returns. Do not call it by hand.
-
-`[DebuggerNonUserCode]` sits on the helper only: stepping into a traced method lands in your `…Core`
-body, while the wrapper itself stays visible to Just My Code because that declaration *is* your method.
 
 ![Generated wrapper: the sync and async `[Trace]` methods of `OrderService` as emitted under `obj/`](../../assets/auto-instrumentation-generated-code.png)
 
@@ -108,17 +108,12 @@ traced method of the same name, every one of them is disambiguated by its parame
 The consequence is worth stating plainly: **adding a second overload renames — and so re-ids — the
 first**. Use `[Trace("…")]` where an id must survive refactoring.
 
-## The synchronous-throw asymmetry
+## Operation completion
 
-If `…Core` is not itself `async` and throws before its first `await`, the untraced path propagates that
-exception synchronously while the traced path returns a faulted task. This is how any hand-written fast
-path behaves; it is documented rather than papered over.
-
-## `ConfigureAwait(false)`
-
-The generated helper awaits with `ConfigureAwait(false)`, so the continuation that closes the scope does
-not capture a synchronization context. Event pairing is unaffected: `AsyncScope` carries
-`scopeId`/`parentScopeId`, which is exactly why it exists.
+A throw before `Core` returns propagates synchronously. The wrapper returns the original `Task`,
+preserving cancellation and all exceptions from `Task.WhenAll`. For an incomplete `ValueTask`
+it calls `AsTask()` once. The caller's parent context is restored immediately. Scope closure
+runs on completion and may trail the caller's continuation when the scheduler queues it.
 
 ## Unsupported shapes
 
@@ -130,6 +125,7 @@ not capture a synchronization context. Event pairing is unaffected: `AsyncScope`
 | The containing type, or an enclosing type, is not `partial` | `ETG013` |
 | `[Trace]` on a class with no unambiguous interface | `ETG014` |
 | An interface member of unsupported shape is forwarded by the decorator untraced | `ETG015` (info) |
+| The decorator cannot preserve the contract. Check nested types, interface selection, conflicting inherited members, static abstract members and init-only properties. | `ETG016` |
 
 `IAsyncEnumerable<T>` is deferred rather than rejected forever: a scope there would span the whole
 enumeration rather than the call, which is a separate semantic decision.
@@ -169,7 +165,7 @@ public sealed class TracedInventoryService : global::Acme.IInventoryService
     public int Reserve(int quantity)
     {
         using var __emberTraceScope = global::EmberTrace.Tracer.Scope(1404967604);
-        return _inner.Reserve(quantity);
+        return this._inner.Reserve(quantity);
     }
 
     public int Available { get => _inner.Available; }
@@ -201,27 +197,13 @@ Rules:
 
 ## Migrating existing code — `ETA004`
 
-`ETA004` (info) flags a non-partial method whose body opens with a manual `Tracer.Scope` /
-`Tracer.ScopeAsync`, which is exactly a method that should become a `[Trace] partial`. The fix renames
-it to `…Core`, makes it `private`, drops the manual `using`, and inserts the `[Trace] partial`
-declaration above it. Fix All migrates a whole service layer in one action.
+The analyzer suggests conversion in an eligible partial type when the scope argument is a nonzero
+integer constant and the rest of the method does not use the scope variable. The fix carries the id
+into a fully qualified attribute such as `[global::EmberTrace.Abstractions.Attributes.TraceAttribute(Id = 42)]`
+and moves the body to `Core`.
 
-The fix deliberately does **not** add the `using EmberTrace.Abstractions.Attributes;` directive or mark
-the containing type `partial`; both are then reported by `ETG010`/`ETG013` with their own compiler
-fixes, and attempting all three in one code action makes Fix All fragile.
-
-## Overhead
-
-Measured with `benchmarks/EmberTrace.Benchmarks` (BenchmarkDotNet 0.15.8, .NET 10.0.11, Intel Core i5-12450H),
-10,000 operations per benchmark invocation, no session running:
-
-| Benchmark | Mean | Allocated |
-|-----------|------|-----------|
-| `Trace_Sync_SessionStopped` | 5.20 us | — |
-| `Trace_Async_SessionStopped` | 12.01 us | 72 B |
-
-The 72 bytes are the benchmark method's own state machine, not a per-call allocation: the async wrapper
-never enters an `async` method while the session is stopped.
+Measure overhead with `HotPathBenchmarks` in Release on the target machine. Compare runs with the
+same recording configuration.
 
 ## See also
 

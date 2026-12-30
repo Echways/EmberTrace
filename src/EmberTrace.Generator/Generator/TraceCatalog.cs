@@ -25,11 +25,11 @@ internal static class TraceCatalog
     internal static void ReportContentIssues(ImmutableArray<TraceItem> items, SourceProductionContext spc)
     {
         var owners = new Dictionary<int, string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<(int Id, string? Name, string? Category)>();
 
         foreach (var item in items)
         {
-            if (!seen.Add(item.Id + "|" + item.Name + "|" + item.Category))
+            if (!seen.Add((item.Id, item.Name, item.Category)))
                 continue;
 
             if (string.IsNullOrWhiteSpace(item.Name))

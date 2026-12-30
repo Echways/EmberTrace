@@ -26,7 +26,6 @@ internal readonly record struct TraceMethodItem(
     string SignatureKey,
     string DisplaySignature,
     string Modifiers,
-    string HelperModifiers,
     string ReturnType,
     TraceReturnKind ReturnKind,
     string TypeParameters,
