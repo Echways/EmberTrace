@@ -15,6 +15,7 @@ public sealed class DurationHistogram
 
     private const int PageSize = 128;
     private long[]?[]? _pages;
+    private long _minBucketCount;
 
     public DurationHistogram()
     {
@@ -38,26 +39,42 @@ public sealed class DurationHistogram
             throw new ArgumentOutOfRangeException(nameof(ticks), ticks, "Duration ticks must not be negative.");
 
         var index = BucketIndexOf(ticks);
-        // Keep a single occupied bucket implicit, even for very large durations.
         if (_pages is not null)
-        {
             Increment(index, 1);
-        }
-        else if (Count != 0 && ticks != MinTicks)
-        {
-            var first = BucketIndexOf(MinTicks);
-            if (first != index)
-            {
-                _pages = new long[BucketCount / PageSize][];
-                Increment(first, Count);
-                Increment(index, 1);
-            }
-        }
+        else
+            AddToExtrema(index);
 
         if (Count == 0 || ticks < MinTicks) MinTicks = ticks;
         if (Count == 0 || ticks > MaxTicks) MaxTicks = ticks;
 
         Count++;
+    }
+
+    // Two occupied buckets are fully described by the extrema and one count.
+    private void AddToExtrema(int index)
+    {
+        if (Count == 0)
+        {
+            _minBucketCount = 1;
+            return;
+        }
+
+        var first = BucketIndexOf(MinTicks);
+        if (index == first)
+            _minBucketCount++;
+        else if (_minBucketCount == Count)
+            _minBucketCount = index < first ? 1 : Count;
+        else
+        {
+            var last = BucketIndexOf(MaxTicks);
+            if (index == last)
+                return;
+
+            _pages = new long[BucketCount / PageSize][];
+            Increment(first, _minBucketCount);
+            Increment(last, Count - _minBucketCount);
+            Increment(index, 1);
+        }
     }
 
     public long PercentileTicks(double percentile)
@@ -68,12 +85,12 @@ public sealed class DurationHistogram
         if (Count == 0)
             return 0;
 
-        var rank = (long)Math.Ceiling(percentile / 100.0 * Count);
+        var rank = (long)Math.Ceiling(percentile * Count / 100.0);
         if (rank < 1)
             rank = 1;
 
         if (_pages is null)
-            return MaxTicks;
+            return rank <= _minBucketCount ? Math.Min(UpperBoundOf(BucketIndexOf(MinTicks)), MaxTicks) : MaxTicks;
 
         long seen = 0;
         for (var pageIndex = 0; pageIndex < _pages.Length; pageIndex++)

@@ -22,6 +22,30 @@ public class DurationHistogramTests
     }
 
     [TestMethod]
+    public void PercentileTicks_P14OfFiftySamples_ReturnsSeven()
+    {
+        var histogram = new DurationHistogram();
+        for (long ticks = 1; ticks <= 50; ticks++)
+            histogram.Add(ticks);
+
+        Assert.AreEqual(7L, histogram.PercentileTicks(14));
+    }
+
+    [TestMethod]
+    public void TwoBuckets_TrackRepeatedExtremaUntilMiddleBucketArrives()
+    {
+        var histogram = new DurationHistogram();
+        foreach (var ticks in new[] { 9, 9, 1, 9, 1 })
+            histogram.Add(ticks);
+
+        Assert.AreEqual(1L, histogram.PercentileTicks(40));
+        Assert.AreEqual(9L, histogram.PercentileTicks(41));
+        histogram.Add(4);
+        Assert.AreEqual(4L, histogram.PercentileTicks(50));
+        Assert.AreEqual(9L, histogram.PercentileTicks(51));
+    }
+
+    [TestMethod]
     public void Empty_ReportsZeroForEverything()
     {
         var histogram = new DurationHistogram();
