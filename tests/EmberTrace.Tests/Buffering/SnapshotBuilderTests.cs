@@ -190,7 +190,10 @@ public class SnapshotBuilderTests
         var partial = new Chunk(4);
         partial.TryWrite(new TraceEvent(2, 9, TraceEventKind.Instant, 0, 0));
 
+        var owner = new LinkedList<Chunk>();
+        owner.AddLast(full.Node);
         var handedOver = SnapshotBuilder.HandOver([full, partial, new Chunk(4)]);
+        Assert.IsNull(full.Node.List);
 
         Assert.HasCount(2, handedOver);
         Assert.AreSame(full, handedOver[0]);

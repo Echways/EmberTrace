@@ -6,6 +6,8 @@ internal sealed class Chunk
 {
     public readonly TraceEvent[] Events;
     public int Count;
+    private LinkedListNode<Chunk>? _node;
+
     private long _firstSequence;
     private long[]? _sequences;
     private long _version;
@@ -22,6 +24,11 @@ internal sealed class Chunk
         _sequences = sequences;
         Assign(threadId, trackId, firstSequence);
     }
+
+    // Reuse the node across rentals. Snapshot copies never need one.
+    public LinkedListNode<Chunk> Node => _node ??= new LinkedListNode<Chunk>(this);
+
+    public void DetachNode() => _node = null;
 
     public int ThreadId { get; private set; }
 
