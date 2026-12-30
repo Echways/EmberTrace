@@ -42,6 +42,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
+      - uses: actions/checkout@v7
+        with:
+          ref: c8d2dfa23609aee9cd5aa0fef512ef314cd14a48
+          path: control
+          persist-credentials: false
+
+      - name: Measure pinned control on this runner
+        working-directory: control
+        run: |
+          dotnet run --project benchmarks/EmberTrace.Benchmarks -c Release \
+            -- --filter '*HotPathBenchmarks*' --job "$BDN_JOB" \
+            --exporters json github --artifacts "$GITHUB_WORKSPACE/artifacts/control"
+
       - name: Build
         run: |
           dotnet build benchmarks/EmberTrace.Benchmarks/EmberTrace.Benchmarks.csproj \
@@ -58,7 +71,7 @@ jobs:
         run: |
           set -o pipefail
           python3 benchmarks/compare_benchmarks.py benchmarks/baseline.json artifacts/benchmarks \
-            2>&1 | tee artifacts/benchmarks/gate.txt
+            --control artifacts/control 2>&1 | tee artifacts/benchmarks/gate.txt
 
       - name: Summarise
         if: always()
@@ -80,6 +93,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: benchmarks-${{ github.run_id }}
-          path: artifacts/benchmarks
+          path: |
+            artifacts/benchmarks
+            artifacts/control
           retention-days: 30
           if-no-files-found: warn

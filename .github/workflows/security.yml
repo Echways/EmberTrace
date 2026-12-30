@@ -68,6 +68,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - run: python3 -m unittest discover -s .github/scripts
+      - run: python3 -m unittest discover -s benchmarks
 
       - name: Collect
         run: |
