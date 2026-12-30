@@ -6,6 +6,16 @@ namespace EmberTrace.Tests.Analysis;
 public class DurationHistogramTests
 {
     [TestMethod]
+    public void PercentileTicks_P14OfFiftySamples_ReturnsSeven()
+    {
+        var histogram = new DurationHistogram();
+        for (long ticks = 1; ticks <= 50; ticks++)
+            histogram.Add(ticks);
+
+        Assert.AreEqual(7L, histogram.PercentileTicks(14));
+    }
+
+    [TestMethod]
     public void Empty_ReportsZeroForEverything()
     {
         var histogram = new DurationHistogram();
