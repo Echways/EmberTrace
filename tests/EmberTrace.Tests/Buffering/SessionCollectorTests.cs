@@ -57,7 +57,6 @@ public class SessionCollectorTests
         collector.TryRentChunk(out _);
         collector.TryAcceptEvent();
         collector.TryAcceptEvent();
-        collector.RecordSampledOutEvent();
         collector.RegisterThreadName(1, "worker");
         collector.Close();
 
@@ -68,19 +67,22 @@ public class SessionCollectorTests
         Assert.IsFalse(collector.IsClosed);
         Assert.IsFalse(collector.WasOverflow);
         Assert.AreEqual(0L, collector.DroppedEvents);
-        Assert.AreEqual(0L, collector.SampledOutEvents);
         Assert.IsTrue(collector.TryAcceptEvent());
     }
 
     [TestMethod]
-    public void RecordSampledOutEvent_AccumulatesWithoutMarkingOverflow()
+    public void Sampling_CountsExcludedTicketsAcrossGlobalAndLocalPeriods()
     {
+        var policy = new SamplingPolicy(2, new Dictionary<int, int> { [42] = 3 }, 0);
         var collector = Collectors.Create();
+        var writer = new ThreadWriter(collector, policy, 1);
+        for (var i = 0; i < 6; i++)
+        {
+            writer.Write(1, TraceEventKind.Instant, 0, 0);
+            writer.Write(42, TraceEventKind.Instant, 0, 0);
+        }
 
-        for (var i = 0; i < 3; i++)
-            collector.RecordSampledOutEvent();
-
-        Assert.AreEqual(3L, collector.SampledOutEvents);
+        Assert.AreEqual(7L, policy.SampledOutEvents);
         Assert.IsFalse(collector.WasOverflow);
     }
 

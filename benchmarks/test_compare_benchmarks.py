@@ -4,9 +4,31 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from compare_benchmarks import find_results
 
 
 class BenchmarkGateTests(unittest.TestCase):
+    def test_selects_exact_hot_path_report_among_multiple_candidates(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            other = root / "other-report-full-compressed.json"
+            exact = root / "EmberTrace.Benchmarks.HotPathBenchmarks-report-full-compressed.json"
+            other.touch()
+            exact.touch()
+            self.assertEqual(find_results(root), exact)
+
+    def test_duplicate_exact_reports_remain_ambiguous(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            first = root / "a" / "EmberTrace.Benchmarks.HotPathBenchmarks-report-full-compressed.json"
+            second = root / "b" / "EmberTrace.Benchmarks.HotPathBenchmarks-report-full-compressed.json"
+            first.parent.mkdir()
+            second.parent.mkdir()
+            first.touch()
+            second.touch()
+            with self.assertRaises(ValueError):
+                find_results(root)
+
     def test_paired_limits_and_incomplete_data(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

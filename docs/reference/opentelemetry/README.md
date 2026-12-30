@@ -40,4 +40,4 @@ foreach (var span in spans)
 ## Notes
 
 - Export does not require OpenTelemetry SDK; plain `Activity` objects are returned.
-- Flow is converted to `ActivityLink` to preserve cross-thread relationships.
+- Each flow point inside a span links to the preceding distinct span on that flow. Points outside scopes and self-links are skipped.

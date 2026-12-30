@@ -30,6 +30,17 @@ internal sealed class EmberTraceOptionsValidator : IValidateOptions<EmberTraceOp
         if (options.Requests.MaxTrackedRoutes <= 0)
             failures.Add("EmberTrace:Requests:MaxTrackedRoutes must be greater than zero.");
 
+        if (options.MaxRetentionWindow > TimeSpan.FromDays(1))
+            failures.Add("EmberTrace:MaxRetentionWindow cannot exceed one day.");
+
+        if (options.Dump.Enabled || options.SlowRequests.Enabled || !string.IsNullOrWhiteSpace(options.ShutdownDumpDirectory))
+        {
+            var prefix = options.Dump.FileNamePrefix;
+            if (string.IsNullOrWhiteSpace(prefix) || prefix.Length > 100 ||
+                prefix.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))
+                failures.Add("EmberTrace:Dump:FileNamePrefix must contain 1-100 ASCII letters, digits, dots, underscores or hyphens.");
+        }
+
         ValidateDump(options.Dump, failures);
         ValidateSlowRequests(options, failures);
 
@@ -68,7 +79,7 @@ internal sealed class EmberTraceOptionsValidator : IValidateOptions<EmberTraceOp
         if (string.IsNullOrWhiteSpace(dump.Path) || dump.Path[0] != '/')
             failures.Add("EmberTrace:Dump:Path must start with '/'.");
 
-        if (dump.ApiKey is not null && dump.ApiKey.Length < MinimumApiKeyLength)
+        if (dump.ApiKey is not null && (string.IsNullOrWhiteSpace(dump.ApiKey) || dump.ApiKey.Length < MinimumApiKeyLength))
             failures.Add($"EmberTrace:Dump:ApiKey must be at least {MinimumApiKeyLength} characters long.");
 
         if (dump.Window < TimeSpan.Zero)

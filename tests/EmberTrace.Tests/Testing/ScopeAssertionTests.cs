@@ -8,6 +8,16 @@ namespace EmberTrace.Tests.Testing;
 public class ScopeAssertionTests
 {
     [TestMethod]
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    public void NonFiniteLimits_CannotPass(double limit)
+    {
+        var stats = BuildStats();
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => stats.Scope(1).TotalMsUnder(limit));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TraceBudget.AssertNoRegressions(stats, stats, limit));
+    }
+
+    [TestMethod]
     public void PassingAssertions_Chain()
     {
         BuildStats().Scope(1)

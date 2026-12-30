@@ -98,6 +98,7 @@ var meta = Tracer.CreateMetadata();
 
 Console.WriteLine(TraceText.Write(processed, meta: meta, topHotspots: 20, maxDepth: 8));
 
+Directory.CreateDirectory("out");
 using var file = File.Create("out/trace.json");
 TraceExport.WriteChromeComplete(session, file, meta: meta);
 ```

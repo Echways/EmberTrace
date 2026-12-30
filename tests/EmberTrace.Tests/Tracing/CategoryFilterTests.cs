@@ -46,7 +46,7 @@ public class CategoryFilterTests
     }
 
     [TestMethod]
-    public void Allows_ResolvesEachIdOnlyOnce()
+    public void Allows_CachesResolvedCategoriesAndRetriesUnknownIds()
     {
         var metadata = new CountingMetadataProvider(Metadata());
         var filter = new CategoryFilter(metadata, Ids("Network"), null);
@@ -57,7 +57,17 @@ public class CategoryFilterTests
             Assert.IsFalse(filter.Allows(Unknown));
         }
 
-        Assert.AreEqual(2, metadata.Lookups);
+        Assert.AreEqual(11, metadata.Lookups);
+    }
+
+    [TestMethod]
+    public void Allows_SeesLateMetadata()
+    {
+        var provider = new RuntimeMetadataProvider();
+        var filter = new CategoryFilter(provider, Ids("Network"), null);
+        Assert.IsFalse(filter.Allows(Fetch));
+        provider.TryRegister(Fetch, "Fetch", "Network", out _);
+        Assert.IsTrue(filter.Allows(Fetch));
     }
 
     [TestMethod]

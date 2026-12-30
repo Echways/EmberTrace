@@ -89,7 +89,7 @@ internal sealed class Profiler
 
         if (opts.RuntimeCounters != RuntimeCounters.None)
         {
-            var sampler = new RuntimeCounterSampler(this, opts.RuntimeCounters, opts.RuntimeCounterInterval);
+            var sampler = new RuntimeCounterSampler(state, opts.RuntimeCounters, opts.RuntimeCounterInterval);
             try
             {
                 sampler.Start();
@@ -147,7 +147,7 @@ internal sealed class Profiler
             collector.ThreadNames,
             collector.DroppedEvents,
             collector.DroppedChunks,
-            collector.SampledOutEvents,
+            state.Sampling.SampledOutEvents,
             collector.WasOverflow,
             state.Metadata,
             0,
@@ -187,7 +187,7 @@ internal sealed class Profiler
                 collector.ThreadNames,
                 collector.DroppedEvents,
                 collector.DroppedChunks,
-                collector.SampledOutEvents,
+                state.Sampling.SampledOutEvents,
                 collector.WasOverflow,
                 state.Metadata,
                 0,
@@ -265,16 +265,16 @@ internal sealed class Profiler
 
     public Scope Scope(int id)
     {
-        var session = SessionId;
-        if (session == 0)
+        var state = _state;
+        if (state is null)
             return default;
 
-        Write(id, TraceEventKind.Begin, 0, 0, session);
-        return new Scope(id, this, session);
+        WriteCore(state, id, TraceEventKind.Begin, 0, state.Context.Current);
+        return new Scope(id, state);
     }
 
-    internal void EndScope(int id, long session) =>
-        Write(id, TraceEventKind.End, 0, 0, session);
+    internal static void EndScope(int id, ProfilingState state) =>
+        WriteCore(state, id, TraceEventKind.End, 0, state.Context.Current);
 
     internal void BeginAsyncScope(int id, long scopeId, long parentScopeId, long session) =>
         Write(id, TraceEventKind.Begin, scopeId, parentScopeId, session);
@@ -329,13 +329,11 @@ internal sealed class Profiler
 
     public void Instant(int id)
     {
-        if (!IsRunning) return;
         Write(id, TraceEventKind.Instant, 0, 0);
     }
 
     public void Counter(int id, long value)
     {
-        if (!IsRunning) return;
         Write(id, TraceEventKind.Counter, 0, value);
     }
 
@@ -357,12 +355,19 @@ internal sealed class Profiler
         return new FlowHandle(id, flowId, this, session);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Write(int id, TraceEventKind kind, long flowId, long value, long session = 0)
     {
         var state = _state;
         if (state is null || (session != 0 && state.Id != session))
             return;
 
+        WriteCore(state, id, kind, flowId, value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteCore(ProfilingState state, int id, TraceEventKind kind, long flowId, long value)
+    {
         var filter = state.CategoryFilter;
         if (filter is not null && !filter.Allows(id))
             return;
@@ -371,18 +376,7 @@ internal sealed class Profiler
         if (writer is null || !writer.BelongsTo(state.Collector))
             writer = AcquireWriter(state);
 
-        if (flowId == 0 && kind is TraceEventKind.Begin or TraceEventKind.End)
-            value = state.Context.Current;
         writer.Write(id, kind, flowId, value);
-    }
-
-    internal void WriteRuntime(int id, TraceEventKind kind, long value, long timestamp)
-    {
-        var state = _state;
-        if (state is null || state.Collector.IsClosed)
-            return;
-
-        state.GetWriter().WriteAt(id, kind, 0, value, timestamp);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

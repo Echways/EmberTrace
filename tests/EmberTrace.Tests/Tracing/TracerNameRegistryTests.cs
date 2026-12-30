@@ -10,6 +10,15 @@ public class TracerNameRegistryTests
     private Action<TracerIdCollision>? _handler;
     private TracerIdCollisionMode _mode;
 
+    [TestMethod]
+    public void ConcurrentRegistration_RespectsCapacity()
+    {
+        var provider = new RuntimeMetadataProvider(8);
+        Parallel.For(0, 1000, i => provider.TryRegister(i, $"name-{i}", "test", out _));
+
+        Assert.AreEqual(8, Enumerable.Range(0, 1000).Count(i => provider.TryGet(i, out _)));
+    }
+
     [TestInitialize]
     public void Save()
     {

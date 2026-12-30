@@ -102,16 +102,25 @@ public class SnapshotTests
         for (var i = 0; i < 50; i++)
             tracing.Instant(7);
 
-        Thread.Sleep(300);
+        Thread.Sleep(10);
 
         for (var i = 0; i < 50; i++)
             tracing.Instant(8);
 
-        var snapshot = tracing.Snapshot(TimeSpan.FromMilliseconds(100));
+        var window = TimeSpan.FromMilliseconds(1);
+        var snapshot = tracing.Snapshot(window);
+        var wide = tracing.Snapshot(TimeSpan.MaxValue);
+        var stopped = tracing.Stop();
 
-        Assert.AreEqual(50L, snapshot.EventCount);
+        // The scheduler can delay the cut even after the second batch.
+        var cutoff = snapshot.EndTimestamp - (long)(window.TotalSeconds * snapshot.TimestampFrequency);
+        Assert.AreEqual(cutoff, snapshot.StartTimestamp);
+        Assert.AreEqual(100L, stopped.EventCount);
+        Assert.AreEqual(100L, wide.EventCount);
         Assert.IsTrue(snapshot.Events().All(e => e.Id == 8));
-        Assert.IsGreaterThan(tracing.Stop().StartTimestamp, snapshot.StartTimestamp);
+        CollectionAssert.AreEqual(
+            stopped.Events().Where(e => e.Timestamp >= cutoff).Select(e => e.Timestamp).ToArray(),
+            snapshot.Events().Select(e => e.Timestamp).ToArray());
     }
 
     [TestMethod]

@@ -14,9 +14,11 @@ internal readonly struct SamplingPolicy
         GlobalEveryN = globalEveryN;
         MaxEventsPerSecond = maxEventsPerSecond;
 
-        var pool = new SampleTicketPool(everyNById);
-        Tickets = globalEveryN > 1 || pool.SlotCount > 1 ? pool : null;
+        if (globalEveryN > 1 || everyNById is { Count: > 0 })
+            Tickets = new SampleTicketPool(everyNById);
     }
+
+    public long SampledOutEvents => Tickets?.CountSkipped(GlobalEveryN) ?? 0;
 
     public bool HasRateLimit => MaxEventsPerSecond > 0;
 }
@@ -91,11 +93,11 @@ internal sealed class ThreadWriter
     private void WriteCore(
         int id, TraceEventKind kind, long flowId, long value, SessionCollector collector, long timestamp)
     {
-        if (!ShouldSample(id, collector))
+        if (_sampling.Tickets is { } tickets && !ShouldSample(id, tickets))
             return;
 
-        var now = timestamp != 0 ? Math.Max(timestamp, _lastTimestamp) : Timestamp.Now();
-        if (!ShouldAcceptRate(now, collector))
+        var now = Math.Max(timestamp == 0 ? Timestamp.Now() : timestamp, _lastTimestamp);
+        if (_sampling.HasRateLimit && !ShouldAcceptRate(now, collector))
             return;
 
         var chunk = _chunk;
@@ -130,40 +132,16 @@ internal sealed class ThreadWriter
         return chunk;
     }
 
-    private bool ShouldSample(int id, SessionCollector collector)
+    private bool ShouldSample(int id, SampleTicketPool tickets)
     {
-        var tickets = _sampling.Tickets;
-        if (tickets is null)
-            return true;
+        if (tickets.SlotCount > 1 && tickets.TryGetSlot(id, out var slot))
+            return tickets.Next(slot.Index) % slot.EveryN == 0;
 
-        int slot, everyN;
-        if (tickets.TryGetSlot(id, out var perId))
-        {
-            slot = perId.Index;
-            everyN = perId.EveryN;
-        }
-        else if (_sampling.GlobalEveryN > 1)
-        {
-            slot = SampleTicketPool.GlobalSlot;
-            everyN = _sampling.GlobalEveryN;
-        }
-        else
-        {
-            return true;
-        }
-
-        if (tickets.Next(slot) % everyN == 0)
-            return true;
-
-        collector.RecordSampledOutEvent();
-        return false;
+        return _sampling.GlobalEveryN <= 1 || tickets.Next(SampleTicketPool.GlobalSlot) % _sampling.GlobalEveryN == 0;
     }
 
     private bool ShouldAcceptRate(long timestamp, SessionCollector collector)
     {
-        if (!_sampling.HasRateLimit)
-            return true;
-
         if (_rateWindowStart == 0)
             _rateWindowStart = timestamp;
 

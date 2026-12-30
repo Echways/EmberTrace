@@ -15,14 +15,18 @@ In Chrome Trace/Perfetto, a flow is usually displayed as an "arrow" or a connect
 
 ```csharp
 var flow = Tracer.FlowStartNewHandle(Ids.JobFlow);
+try
+{
+    flow.Step();
+    DoWork();
 
-flow.Step();
-DoWork();
-
-await Task.Delay(10);
-flow.Step();
-
-flow.End();
+    await Task.Delay(10);
+    flow.Step();
+}
+finally
+{
+    flow.End();
+}
 ```
 
 Use `FlowHandle` when you want to keep one chain object and add steps as execution progresses.
@@ -45,10 +49,16 @@ Pass the id yourself when it has to travel through your own code.
 var flowId = Tracer.NewFlowId();
 
 Tracer.FlowStart(Ids.JobFlow, flowId);
-Stage();
-Tracer.FlowStep(Ids.JobFlow, flowId);
-Stage();
-Tracer.FlowEnd(Ids.JobFlow, flowId);
+try
+{
+    Stage();
+    Tracer.FlowStep(Ids.JobFlow, flowId);
+    Stage();
+}
+finally
+{
+    Tracer.FlowEnd(Ids.JobFlow, flowId);
+}
 ```
 
 ## Activity.Current

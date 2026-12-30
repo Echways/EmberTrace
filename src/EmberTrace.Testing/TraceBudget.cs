@@ -16,6 +16,9 @@ public static class TraceBudget
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
 
+        if (!double.IsFinite(maxPercent))
+            throw new ArgumentOutOfRangeException(nameof(maxPercent), maxPercent, "Expected a finite percentage.");
+
         var comparison = TraceDiff.Compare(baseline, current);
 
         List<TraceIdDelta>? offenders = null;

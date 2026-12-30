@@ -41,7 +41,7 @@ public sealed class EmberTraceDumpEndpointTests
 
     [TestMethod]
     [DataRow(false, true, null, null, null, null, StatusCodes.Status404NotFound)]
-    [DataRow(true, true, null, null, null, null, StatusCodes.Status200OK)]
+    [DataRow(true, true, null, null, null, null, StatusCodes.Status404NotFound)]
     [DataRow(true, true, "127.0.0.1", null, null, null, StatusCodes.Status200OK)]
     [DataRow(true, true, "::1", null, null, null, StatusCodes.Status200OK)]
     [DataRow(true, true, "::ffff:127.0.0.1", null, null, null, StatusCodes.Status200OK)]
@@ -67,8 +67,7 @@ public sealed class EmberTraceDumpEndpointTests
         StartWithEvents(provider);
 
         var context = Request(provider);
-        if (remoteIp is not null)
-            context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
+        context.Connection.RemoteIpAddress = remoteIp is null ? null : IPAddress.Parse(remoteIp);
         if (forwardedHeader is not null)
             context.Request.Headers[forwardedHeader] = "203.0.113.5";
         if (providedKey is not null)
@@ -211,6 +210,7 @@ public sealed class EmberTraceDumpEndpointTests
     private static DefaultHttpContext Request(ServiceProvider provider, string query = "")
     {
         var context = new DefaultHttpContext { RequestServices = provider };
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
         context.Request.Method = "GET";
         context.Request.Path = "/embertrace/dump";
         context.Request.QueryString = new QueryString(query);

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Diagnostics;
 using EmberTrace.Internal.Time;
 using EmberTrace.Metadata;
@@ -28,8 +27,9 @@ public static class OpenTelemetryExport
         var baseUtc = options.BaseUtc
                       ?? session.StartedAtUtc
                       ?? DateTimeOffset.UtcNow - TimeSpan.FromSeconds(session.DurationMs / 1000.0);
-        var spans = new List<Activity>((int)Math.Min(int.MaxValue, session.EventCount / 2));
-        var live = new Dictionary<int, List<Activity>>();
+        var spans = new List<Activity>((int)Math.Min(4096, session.EventCount / 2));
+        var live = options.IncludeFlowsAsLinks ? new Dictionary<int, List<Activity>>() : null;
+        var previous = options.IncludeFlowsAsLinks ? new Dictionary<long, ActivityContext>() : null;
         var reader = new ScopeReader(session);
 
         using var flows = FlowEvents(session, options.IncludeFlowsAsLinks).GetEnumerator();
@@ -44,7 +44,7 @@ public static class OpenTelemetryExport
 
                 while (pendingFlow && flows.Current.Timestamp <= timestamp)
                 {
-                    AddFlowLink(live, flows.Current);
+                    AddFlowLink(live!, previous!, flows.Current);
                     pendingFlow = flows.MoveNext();
                 }
 
@@ -74,23 +74,20 @@ public static class OpenTelemetryExport
                         activity.SetTag("embertrace.async_scope_id", step.AsyncScopeId);
 
                     step.Tag = activity;
-                    Track(live, step.TrackId).Add(activity);
+                    if (live is not null)
+                        Track(live, step.TrackId).Add(activity);
                     continue;
                 }
 
                 if (step.Tag is not Activity span)
                     continue;
 
-                Untrack(live, step.TrackId, span);
+                if (live is not null)
+                    Untrack(live, step.TrackId, span);
 
                 span.SetEndTime(ToUtc(session, baseUtc, step.EndTimestamp));
+                span.Stop();
                 spans.Add(span);
-            }
-
-            while (pendingFlow)
-            {
-                AddFlowLink(live, flows.Current);
-                pendingFlow = flows.MoveNext();
             }
         }
         finally
@@ -132,7 +129,7 @@ public static class OpenTelemetryExport
     {
         if (!live.TryGetValue(trackId, out var stack))
         {
-            stack = new List<Activity>(64);
+            stack = new List<Activity>();
             live.Add(trackId, stack);
         }
 
@@ -149,12 +146,24 @@ public static class OpenTelemetryExport
             stack.RemoveAt(index);
     }
 
-    private static void AddFlowLink(Dictionary<int, List<Activity>> live, TraceEventRecord e)
+    private static void AddFlowLink(Dictionary<int, List<Activity>> live,
+        Dictionary<long, ActivityContext> previous, TraceEventRecord e)
     {
-        if (!live.TryGetValue(e.TrackId, out var stack) || stack.Count == 0)
-            return;
+        if (e.Kind == TraceEventKind.FlowStart)
+            previous.Remove(e.FlowId);
 
-        stack[^1].AddLink(CreateFlowLink(e.FlowId, e.Id, e.Timestamp));
+        if (live.TryGetValue(e.TrackId, out var stack) && stack.Count != 0)
+        {
+            var current = stack[^1];
+            if (previous.TryGetValue(e.FlowId, out var source) && source != current.Context)
+                current.AddLink(new ActivityLink(source));
+
+            if (e.Kind != TraceEventKind.FlowEnd)
+                previous[e.FlowId] = current.Context;
+        }
+
+        if (e.Kind == TraceEventKind.FlowEnd)
+            previous.Remove(e.FlowId);
     }
 
     private static DateTime ToUtc(TraceSession session, DateTimeOffset baseUtc, long timestamp)
@@ -164,46 +173,5 @@ public static class OpenTelemetryExport
             return baseUtc.UtcDateTime;
 
         return TickConverter.FromSession(session).ToUtc(baseUtc, delta);
-    }
-
-    private static ActivityLink CreateFlowLink(long flowId, int id, long timestamp)
-    {
-        var traceId = FlowTraceId(flowId);
-        var spanId = FlowSpanId(flowId, id, timestamp);
-        var context = new ActivityContext(traceId, spanId, ActivityTraceFlags.Recorded);
-        return new ActivityLink(context);
-    }
-
-    private static ActivityTraceId FlowTraceId(long flowId)
-    {
-        var value = (ulong)flowId;
-        if (value == 0)
-            value = 1;
-
-        Span<byte> bytes = stackalloc byte[16];
-        BinaryPrimitives.WriteUInt64BigEndian(bytes, value);
-        BinaryPrimitives.WriteUInt64BigEndian(bytes[8..], value ^ 0x9e3779b97f4a7c15);
-        return ActivityTraceId.CreateFromBytes(bytes);
-    }
-
-    private static ActivitySpanId FlowSpanId(long flowId, int id, long timestamp)
-    {
-        unchecked
-        {
-            const ulong offset = 14695981039346656037;
-            const ulong prime = 1099511628211;
-
-            var hash = offset;
-            hash = (hash ^ (ulong)flowId) * prime;
-            hash = (hash ^ (ulong)id) * prime;
-            hash = (hash ^ (ulong)timestamp) * prime;
-
-            if (hash == 0)
-                hash = 1;
-
-            Span<byte> bytes = stackalloc byte[8];
-            BinaryPrimitives.WriteUInt64BigEndian(bytes, hash);
-            return ActivitySpanId.CreateFromBytes(bytes);
-        }
     }
 }

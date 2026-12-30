@@ -153,7 +153,7 @@ internal static class EmberTraceDumpEndpoint
 
         var address = context.Connection.RemoteIpAddress;
         if (address is null)
-            return true;
+            return false;
 
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();

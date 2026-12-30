@@ -27,6 +27,9 @@ Names and categories in reports and exports come from metadata. Add the attribut
 ```shell
 dotnet add package EmberTrace.Abstractions
 dotnet add package EmberTrace.Generator
+dotnet add package EmberTrace.Analysis
+dotnet add package EmberTrace.ReportText
+dotnet add package EmberTrace.Export
 ```
 
 `EmberTrace.Generator` is a source generator. It collects `[assembly: TraceId(...)]` and registers the metadata through a `ModuleInitializer`. Reports and exports need `EmberTrace.Analysis`, `EmberTrace.ReportText` and `EmberTrace.Export`; the [package list](../../../README.md#installation) describes every package.
@@ -55,20 +58,19 @@ Tracer.Start();
 
 using (Tracer.Scope(1000))
 {
-    DoWork();
+    using var worker = Tracer.Scope(2000);
+    Thread.SpinWait(100_000);
+}
+
+await using (Tracer.ScopeAsync(2100))
+{
+    await Task.Delay(50);
 }
 
 var session = Tracer.Stop();
 ```
 
-`Scope` is a `ref struct` and cannot cross an `await`. In `async` code use `ScopeAsync`:
-
-```csharp
-await using (Tracer.ScopeAsync(2100))
-{
-    await Task.Delay(50);
-}
-```
+A synchronous `Scope` can be used in an async method if its lifetime ends before `await`. Use `ScopeAsync` to measure the wait itself.
 
 ## Report
 

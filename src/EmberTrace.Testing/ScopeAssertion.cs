@@ -96,7 +96,10 @@ public readonly struct ScopeAssertion
 
     private ScopeAssertion Compare(string metric, double actual, double limit)
     {
-        if (actual >= limit)
+        if (!double.IsFinite(limit))
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, "Expected a finite duration.");
+
+        if (!double.IsFinite(actual) || actual >= limit)
             throw Failed($"expected {_label} {metric} to be under {Format(limit)} ms, but it was {Format(actual)} ms");
 
         return this;

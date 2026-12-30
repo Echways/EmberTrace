@@ -118,10 +118,10 @@ builder.Services.AddEmberTrace(builder.Configuration.GetSection("Tracing"));
 ```csharp
 using EmberTrace.Extensions.Hosting.Http;
 
-app.MapGet("/orders/{id:int}", (int id, HttpContext context) =>
+app.MapGet("/orders/{id:int}", async (int id, HttpContext context) =>
 {
     var flowId = context.GetEmberTraceFlowId();
-    _ = Task.Run(() =>
+    await Task.Run(() =>
     {
         Tracer.FlowStep(Tracer.Id("Orders.Background"), flowId);
     });
@@ -154,10 +154,7 @@ curl -H "X-EmberTrace-Key: $KEY" "http://localhost:5080/embertrace/dump?window=0
 endpoint не сообщает о своём существовании; `401` при отсутствующем или неверном ключе; `503`, если сессия
 не запущена; `400` при неизвестном `format`.
 
-`RestrictToLoopback` также отклоняет запросы, на которых остался заголовок `X-Forwarded-For` или
-`Forwarded`: за reverse proxy на том же хосте любой запрос приходит с `127.0.0.1`, и адрес сокета
-сам по себе ничего не доказывает. Вызовите `app.UseForwardedHeaders()` до эндпоинта, чтобы заголовки
-прокси были обработаны, или защитите эндпоинт через `ApiKey` либо `AuthorizationPolicy`.
+За обратным прокси адрес сокета может принадлежать самому прокси. Настройте доверенные адреса прокси и обработку `X-Forwarded-For` до маршрута дампа. Оставшиеся заголовки `Forwarded` и `X-Forwarded-For` блокируют выдачу при включённом `RestrictToLoopback`. Для удалённого доступа задайте ключ или политику авторизации. После изменения `Path` или `AuthorizationPolicy` перезапустите приложение. До перезапуска маршрут вернёт 404.
 
 Чтобы поставить его за собственную аутентификацию:
 
@@ -172,7 +169,7 @@ endpoint не сообщает о своём существовании; `401` �
 
 С `SlowRequests:Enabled` запрос, который выполняется дольше `Threshold`, заставляет EmberTrace записать снапшот
 flight recorder'а в `Directory` как `{prefix}-slow-{timestamp}.ember`. Снапшот охватывает последние `Window` и при
-необходимости растягивается так, чтобы медленный запрос попал в него целиком, с первого события; `Window`, равный
+необходимости расширяется до начала запроса. Вытесненные и пропущенные события восстановить нельзя. `Window`, равный
 нулю, берёт весь буфер. Запросы, завершившиеся исключением, тоже учитываются. Записанный захват открывает `Cooldown`
 не короче одной миллисекунды, в течение которого следующие медленные запросы игнорируются, так что инцидент с
 задержками даёт один файл, а не тысячи; захват, которому нечего было записать или который завершился ошибкой,

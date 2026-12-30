@@ -7,7 +7,8 @@ namespace EmberTrace.Extensions.Hosting.Recording;
 
 internal sealed class SlowRequestCapture(ILogger<SlowRequestCapture> logger, TimeProvider time)
 {
-    private int _busy;
+    private readonly object _gate = new();
+    private bool _draining;
     private long _nextAllowedUtcTicks = long.MinValue;
     private Task _pending = Task.CompletedTask;
 
@@ -17,61 +18,63 @@ internal sealed class SlowRequestCapture(ILogger<SlowRequestCapture> logger, Tim
         var sessionId = expectedSession ?? Tracer.Default.SessionId;
         var slow = options.SlowRequests;
 
-        if (!slow.Enabled || sessionId == 0 || Tracer.Default.SessionId != sessionId || Interlocked.Exchange(ref _busy, 1) == 1)
+        if (!slow.Enabled || sessionId == 0 || Tracer.Default.SessionId != sessionId)
             return null;
 
-        var now = time.GetUtcNow();
-        var previous = _nextAllowedUtcTicks;
-
-        if (now.UtcTicks < previous)
+        lock (_gate)
         {
-            Volatile.Write(ref _busy, 0);
-            return null;
+            if (_draining || !_pending.IsCompleted)
+                return null;
+
+            try
+            {
+                var now = time.GetUtcNow();
+                if (now.UtcTicks < _nextAllowedUtcTicks)
+                    return null;
+
+                var next = (now + slow.Cooldown).UtcTicks;
+                var path = Path.Combine(slow.Directory!,
+                    DumpFileName.Create(options.Dump.FileNamePrefix, "slow", now, TraceFormat.FileExtension));
+                var window = slow.Window;
+                _pending = Task.Run(() => Capture(window, startTimestamp, path, request, elapsed, next, sessionId));
+                return _pending;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "EmberTrace could not schedule the slow request capture.");
+                return null;
+            }
         }
-
-        _nextAllowedUtcTicks = (now + slow.Cooldown).UtcTicks;
-
-        var path = Path.Combine(slow.Directory!,
-            DumpFileName.Create(options.Dump.FileNamePrefix, "slow", now, TraceFormat.FileExtension));
-        var window = slow.Window;
-
-        var capture = Task.Run(() => Capture(window, startTimestamp, path, request, elapsed, previous, sessionId));
-        Volatile.Write(ref _pending, capture);
-        return capture;
     }
 
     public async Task DrainAsync(CancellationToken cancellationToken)
     {
-        await Volatile.Read(ref _pending)
-            .WaitAsync(cancellationToken)
-            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        Task pending;
+        lock (_gate)
+        {
+            _draining = true;
+            pending = _pending;
+        }
+
+        await pending.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private void Capture(TimeSpan window, long startTimestamp, string path, string request, TimeSpan elapsed,
-        long previous, long sessionId)
+        long next, long sessionId)
     {
-        var written = false;
-
         try
         {
             var session = Tracer.Default.Snapshot(WindowFor(window, startTimestamp), sessionId);
             if (session.EventCount > 0)
             {
                 TraceFormat.Write(session, path);
-                written = true;
+                _nextAllowedUtcTicks = next;
                 logger.LogWarning("EmberTrace captured {Request} ({Elapsed}) to {Path}.", request, elapsed, path);
             }
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "EmberTrace could not write the slow request capture to {Path}.", path);
-        }
-        finally
-        {
-            if (!written)
-                _nextAllowedUtcTicks = previous;
-
-            Volatile.Write(ref _busy, 0);
         }
     }
 

@@ -45,12 +45,13 @@ internal sealed class CategoryFilter
         if (_idToCategoryId.TryGetValue(id, out var categoryId))
             return categoryId;
 
-        if (_meta.TryGet(id, out var meta) && !string.IsNullOrEmpty(meta.Category))
-            categoryId = TraceIds.Category(meta.Category);
-        else
-            categoryId = 0;
+        // Runtime metadata can be registered after the first event for this id.
+        if (!_meta.TryGet(id, out var meta) || string.IsNullOrEmpty(meta.Category))
+            return 0;
 
-        _idToCategoryId.TryAdd(id, categoryId);
+        categoryId = TraceIds.Category(meta.Category);
+        if (_idToCategoryId.Count < 16384)
+            _idToCategoryId.TryAdd(id, categoryId);
         return categoryId;
     }
 }
