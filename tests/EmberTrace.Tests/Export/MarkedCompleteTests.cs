@@ -33,7 +33,7 @@ public class MarkedCompleteTests
     {
         Tracer.Start();
         var options = new MarkedCompleteOptions
-            { OutputPath = OutputPath, Running = MarkedRunningSessionMode.SliceAndResume };
+        { OutputPath = OutputPath, Running = MarkedRunningSessionMode.SliceAndResume };
         TraceExport.MarkedComplete("repeat", () => Tracer.Instant(1), options);
         var result = TraceExport.MarkedComplete("repeat", () => Tracer.Instant(2), options);
         Assert.AreEqual(2, result.EnumerateSliceEvents().Single().Id);
@@ -44,7 +44,7 @@ public class MarkedCompleteTests
     {
         Tracer.Start(new SessionOptions { MaxTotalEvents = 1 });
         var options = new MarkedCompleteOptions
-            { OutputPath = OutputPath, Running = MarkedRunningSessionMode.SliceAndResume };
+        { OutputPath = OutputPath, Running = MarkedRunningSessionMode.SliceAndResume };
         Assert.ThrowsExactly<InvalidOperationException>(() =>
             TraceExport.MarkedComplete("lost", static () => { }, options));
         Assert.IsFalse(File.Exists(OutputPath));
