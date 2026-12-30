@@ -6,6 +6,30 @@ namespace EmberTrace.Tests.Format;
 public class VarIntTests
 {
     [TestMethod]
+    public void ReadUInt64_RejectsTenthByteGreaterThanOne()
+    {
+        using var stream = new MemoryStream(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02 });
+
+        Assert.ThrowsExactly<InvalidDataException>(() => VarInt.ReadUInt64(stream));
+    }
+
+    [TestMethod]
+    public void ReadUInt64_ReadsMaximumValueGoldenWireVector()
+    {
+        using var stream = new MemoryStream(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01 });
+
+        Assert.AreEqual(ulong.MaxValue, VarInt.ReadUInt64(stream));
+    }
+
+    [TestMethod]
+    public void ReadString_RejectsMalformedUtf8GoldenWireVector()
+    {
+        using var stream = new MemoryStream(new byte[] { 0x02, 0xC3, 0x28 });
+
+        Assert.ThrowsExactly<InvalidDataException>(() => VarInt.ReadString(stream));
+    }
+
+    [TestMethod]
     [DataRow(0UL, 1)]
     [DataRow(127UL, 1)]
     [DataRow(128UL, 2)]

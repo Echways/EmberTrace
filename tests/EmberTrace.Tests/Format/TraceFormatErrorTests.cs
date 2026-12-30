@@ -186,6 +186,45 @@ public class TraceFormatErrorTests
         Assert.ThrowsExactly<InvalidDataException>(() => TraceFormatReader.ReadHeader(new MemoryStream(bytes)));
     }
 
+    [TestMethod]
+    public void Read_RejectsRepeatedThreadNamesAndInconsistentEventCounts()
+    {
+        using var duplicate = new MemoryStream();
+        TraceFormatWriter.WriteHeader(duplicate, EmptyHeader);
+        duplicate.Write([FormatConstants.Section.ThreadNames, 0, FormatConstants.Section.ThreadNames, 0,
+            FormatConstants.Section.EndOfFile]);
+
+        using var missing = new MemoryStream();
+        TraceFormatWriter.WriteHeader(missing, EmptyHeader with { EventCount = 1 });
+        missing.WriteByte(FormatConstants.Section.EndOfFile);
+
+        foreach (var stream in new[] { duplicate, missing })
+        {
+            stream.Position = 0;
+            Assert.ThrowsExactly<InvalidDataException>(() => TraceFormat.Read(stream));
+            stream.Position = 0;
+            Assert.ThrowsExactly<InvalidDataException>(() => TraceFormatReader.ReadPreamble(stream));
+        }
+    }
+
+    [TestMethod]
+    public void Read_RejectsOutOfRangeIdsAndTimestampDeltas()
+    {
+        using var names = new MemoryStream();
+        VarInt.WriteUInt64(names, 1);
+        VarInt.WriteInt64(names, (long)int.MaxValue + 1);
+        VarInt.WriteString(names, "thread");
+        names.Position = 0;
+        Assert.ThrowsExactly<InvalidDataException>(() => TraceFormatReader.ReadThreadNames(names));
+
+        using var events = new MemoryStream();
+        events.WriteByte(1); // Inline event kind, followed directly by the timestamp delta.
+        VarInt.WriteUInt64(events, (ulong)long.MaxValue + 1);
+        events.Write([0, 0, 0, 0]);
+        events.Position = 0;
+        Assert.ThrowsExactly<InvalidDataException>(() => TraceFormatReader.EnumerateEvents(events, 1).ToArray());
+    }
+
     private static SessionHeader EmptyHeader =>
         new(FormatConstants.Version, false, 1_000_000, 0, 0, 0, 0, 0, 0);
 }

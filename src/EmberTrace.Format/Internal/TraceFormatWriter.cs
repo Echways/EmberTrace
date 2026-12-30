@@ -113,7 +113,7 @@ internal static class TraceFormatWriter
             if (e.Value != 0) flags |= FormatConstants.EventFlags.HasValue;
             if (e.ThreadId == previousThreadId) flags |= FormatConstants.EventFlags.SameThreadId;
             if (e.TrackId == previousTrackId) flags |= FormatConstants.EventFlags.SameTrackId;
-            if (e.Sequence == previousSequence + 1) flags |= FormatConstants.EventFlags.SequenceIsPrevPlusOne;
+            if (previousSequence != long.MaxValue && e.Sequence == previousSequence + 1) flags |= FormatConstants.EventFlags.SequenceIsPrevPlusOne;
 
             stream.WriteByte(flags);
 

@@ -4,6 +4,8 @@ namespace EmberTrace.Format.Internal;
 
 internal static class VarInt
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
     public static void WriteUInt64(Stream stream, ulong value)
     {
         Span<byte> buffer = stackalloc byte[10];
@@ -30,14 +32,15 @@ internal static class VarInt
             if (b < 0)
                 throw new EndOfStreamException("Unexpected end of stream while reading a varint.");
 
+            if (shift == 63 && b > 1)
+                throw new InvalidDataException("Varint exceeds the UInt64 range.");
+
             result |= (ulong)(b & 0x7F) << shift;
 
             if ((b & 0x80) == 0)
                 return result;
 
             shift += 7;
-            if (shift > 63)
-                throw new InvalidDataException("Varint is longer than 10 bytes.");
         }
     }
 
@@ -53,11 +56,13 @@ internal static class VarInt
 
     public static void WriteString(Stream stream, string value)
     {
-        var bytes = Encoding.UTF8.GetBytes(value);
-        if (bytes.Length > FormatConstants.MaxStringBytes)
+        // A UTF-16 code unit encodes to at most three UTF-8 bytes.
+        if (value.Length > FormatConstants.MaxStringBytes / 3 &&
+            StrictUtf8.GetByteCount(value) > FormatConstants.MaxStringBytes)
             throw new InvalidOperationException(
-                $"A {bytes.Length}-byte string exceeds the {FormatConstants.MaxStringBytes}-byte format limit.");
+                $"String exceeds the {FormatConstants.MaxStringBytes}-byte format limit.");
 
+        var bytes = StrictUtf8.GetBytes(value);
         WriteUInt64(stream, (ulong)bytes.Length);
         stream.Write(bytes, 0, bytes.Length);
     }
@@ -78,7 +83,14 @@ internal static class VarInt
 
         var buffer = new byte[(int)length];
         stream.ReadExactly(buffer);
-        return Encoding.UTF8.GetString(buffer);
+        try
+        {
+            return StrictUtf8.GetString(buffer);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InvalidDataException("String contains invalid UTF-8 data.", ex);
+        }
     }
 
     private static ulong ZigZagEncode(long value)
