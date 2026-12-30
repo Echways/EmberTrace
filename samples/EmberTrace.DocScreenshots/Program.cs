@@ -383,7 +383,8 @@ static void CopyGenerated(string projectDir, string pattern, string destPath)
 {
     var generatedDir = Path.Combine(projectDir, "obj", "generated");
     var source = Directory.Exists(generatedDir)
-        ? Directory.EnumerateFiles(generatedDir, pattern, SearchOption.AllDirectories).FirstOrDefault()
+        ? Directory.EnumerateFiles(generatedDir, pattern, SearchOption.AllDirectories)
+            .MaxBy(File.GetLastWriteTimeUtc)
         : null;
 
     if (source is null)

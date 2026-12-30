@@ -97,6 +97,7 @@ constant that your code already uses.
 | `ETG013` | error | The containing type, or an enclosing type, is not `partial`. |
 | `ETG014` | error | `[Trace]` on a class with no unambiguous interface; set `Interface = typeof(…)`. |
 | `ETG015` | info | An interface member of an unsupported shape is forwarded by the decorator untraced. |
+| `ETG016` | error | The decorator cannot preserve the contract. Check nested types, interface selection, conflicting inherited members, static abstract members and init-only properties. |
 
 ## The global registry
 
