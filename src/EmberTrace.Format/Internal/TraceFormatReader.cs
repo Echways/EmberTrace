@@ -68,7 +68,7 @@ internal static class TraceFormatReader
 
         for (var i = 0; i < count; i++)
         {
-            var threadId = (int)VarInt.ReadInt64(stream);
+            var threadId = ReadSignedId(stream);
             result[threadId] = VarInt.ReadString(stream);
         }
 
@@ -82,7 +82,7 @@ internal static class TraceFormatReader
 
         for (var i = 0; i < count; i++)
         {
-            var id = (int)VarInt.ReadInt64(stream);
+            var id = ReadSignedId(stream);
             var name = VarInt.ReadString(stream);
 
             var hasCategory = stream.ReadByte();
@@ -139,6 +139,7 @@ internal static class TraceFormatReader
         List<TraceEventRecord>? events = null;
         TraceEnvironment? environment = null;
         TraceEnvironment? environmentAtStop = null;
+        var seenEnvironment = false;
 
         while (true)
         {
@@ -152,22 +153,36 @@ internal static class TraceFormatReader
             switch (sectionId)
             {
                 case FormatConstants.Section.ThreadNames:
+                    if (threadNames is not null)
+                        throw new InvalidDataException("Repeated ThreadNames section.");
                     threadNames = ReadThreadNames(stream);
                     break;
                 case FormatConstants.Section.Metadata:
+                    if (metadata is not null)
+                        throw new InvalidDataException("Repeated Metadata section.");
                     metadata = ReadMetadata(stream);
                     break;
                 case FormatConstants.Section.Environment when header.Version >= 2:
+                    if (seenEnvironment)
+                        throw new InvalidDataException("Repeated Environment section.");
+                    seenEnvironment = true;
                     (environment, environmentAtStop) = ReadEnvironment(stream);
                     break;
                 case FormatConstants.Section.Events:
-                    events = ReadEvents(stream);
+                    if (events is not null)
+                        throw new InvalidDataException("Repeated Events section.");
+                    var eventCount = ReadCount(stream, MinimumEventBytes);
+                    ValidateEventCount(header.EventCount, eventCount);
+                    events = ReadEvents(stream, eventCount);
                     break;
                 default:
                     throw new InvalidDataException(
                         $"Unknown section id {sectionId} in an EmberTrace session file of version {header.Version}.");
             }
         }
+
+        if (events is null)
+            ValidateEventCount(header.EventCount, 0);
 
         return TraceSession.FromEvents(
             events ?? [],
@@ -196,7 +211,11 @@ internal static class TraceFormatReader
 
     public static List<TraceEventRecord> ReadEvents(Stream stream)
     {
-        var count = ReadCount(stream, MinimumEventBytes);
+        return ReadEvents(stream, ReadCount(stream, MinimumEventBytes));
+    }
+
+    private static List<TraceEventRecord> ReadEvents(Stream stream, int count)
+    {
         var result = new List<TraceEventRecord>(Math.Min(count, MaxPreallocatedEvents));
         result.AddRange(EnumerateEvents(stream, count));
         return result;
@@ -210,6 +229,7 @@ internal static class TraceFormatReader
         List<TraceMeta>? metadata = null;
         TraceEnvironment? environment = null;
         TraceEnvironment? environmentAtStop = null;
+        var seenEnvironment = false;
 
         while (true)
         {
@@ -222,12 +242,19 @@ internal static class TraceFormatReader
                 case FormatConstants.Section.EndOfFile:
                     return Preamble(0);
                 case FormatConstants.Section.ThreadNames:
+                    if (threadNames is not null)
+                        throw new InvalidDataException("Repeated ThreadNames section.");
                     threadNames = ReadThreadNames(stream);
                     break;
                 case FormatConstants.Section.Metadata:
+                    if (metadata is not null)
+                        throw new InvalidDataException("Repeated Metadata section.");
                     metadata = ReadMetadata(stream);
                     break;
                 case FormatConstants.Section.Environment when header.Version >= 2:
+                    if (seenEnvironment)
+                        throw new InvalidDataException("Repeated Environment section.");
+                    seenEnvironment = true;
                     (environment, environmentAtStop) = ReadEnvironment(stream);
                     break;
                 case FormatConstants.Section.Events:
@@ -244,6 +271,8 @@ internal static class TraceFormatReader
 
         StreamPreamble Preamble(int eventCount)
         {
+            ValidateEventCount(header.EventCount, eventCount);
+
             return new StreamPreamble(
                 header,
                 threadNames ?? new Dictionary<int, string>(),
@@ -289,16 +318,19 @@ internal static class TraceFormatReader
                 kind = (byte)extended;
             }
 
-            var timestamp = previousTimestamp + (long)VarInt.ReadUInt64(stream);
-            var id = (int)VarInt.ReadInt64(stream);
+            var timestampDelta = VarInt.ReadUInt64(stream);
+            if (timestampDelta > (ulong)(long.MaxValue - previousTimestamp))
+                throw new InvalidDataException("Event timestamp delta overflows Int64.");
+            var timestamp = previousTimestamp + (long)timestampDelta;
+            var id = ReadSignedId(stream);
 
             var threadId = (flags & FormatConstants.EventFlags.SameThreadId) != 0
                 ? previousThreadId
-                : (int)VarInt.ReadInt64(stream);
+                : ReadSignedId(stream);
 
             var trackId = (flags & FormatConstants.EventFlags.SameTrackId) != 0
                 ? previousTrackId
-                : (int)VarInt.ReadInt64(stream);
+                : ReadSignedId(stream);
 
             var flowId = (flags & FormatConstants.EventFlags.HasFlowId) != 0
                 ? VarInt.ReadInt64(stream)
@@ -308,7 +340,10 @@ internal static class TraceFormatReader
                 ? VarInt.ReadInt64(stream)
                 : 0;
 
-            var sequence = (flags & FormatConstants.EventFlags.SequenceIsPrevPlusOne) != 0
+            var incrementSequence = (flags & FormatConstants.EventFlags.SequenceIsPrevPlusOne) != 0;
+            if (incrementSequence && previousSequence == long.MaxValue)
+                throw new InvalidDataException("Event sequence delta overflows Int64.");
+            var sequence = incrementSequence
                 ? previousSequence + 1
                 : VarInt.ReadInt64(stream);
 
@@ -320,6 +355,21 @@ internal static class TraceFormatReader
             previousTrackId = trackId;
             previousSequence = sequence;
         }
+    }
+
+    private static void ValidateEventCount(long expected, int actual)
+    {
+        if (expected != actual)
+            throw new InvalidDataException($"Header event count {expected} does not match the section count {actual}.");
+    }
+
+    private static int ReadSignedId(Stream stream)
+    {
+        var id = VarInt.ReadInt64(stream);
+        if (id < int.MinValue || id > int.MaxValue)
+            throw new InvalidDataException("ID is outside the Int32 range.");
+
+        return (int)id;
     }
 
     private static int ReadCount(Stream stream, int minimumBytesPerEntry)
