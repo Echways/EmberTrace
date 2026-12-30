@@ -116,16 +116,16 @@
       },
       "System.Text.Json": {
         "type": "Direct",
-        "requested": "[9.0.19, )",
-        "resolved": "9.0.19",
-        "contentHash": "DjVVcIY/dS/rjb0b42nciHjUc0voQfUtrTos+wC0sgdx0VemTpYhx1jdeHowwFghygJ6QdaytcMHwA8jZ6MHFg==",
+        "requested": "[9.0.23, )",
+        "resolved": "9.0.23",
+        "contentHash": "lOD+QuX0hytPW8r4ZyLYkCdARGS6ZuPAojCY252BubvAI8nZtf8ruAN4Jfhtcb3HNDtwJusx75Umki2fgZ1QOQ==",
         "dependencies": {
-          "Microsoft.Bcl.AsyncInterfaces": "9.0.19",
+          "Microsoft.Bcl.AsyncInterfaces": "9.0.23",
           "System.Buffers": "4.5.1",
-          "System.IO.Pipelines": "9.0.19",
+          "System.IO.Pipelines": "9.0.23",
           "System.Memory": "4.5.5",
           "System.Runtime.CompilerServices.Unsafe": "6.0.0",
-          "System.Text.Encodings.Web": "9.0.19",
+          "System.Text.Encodings.Web": "9.0.23",
           "System.Threading.Tasks.Extensions": "4.5.4"
         }
       },
@@ -136,8 +136,8 @@
       },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
-        "resolved": "9.0.19",
-        "contentHash": "J6JQZS01W8U/T80EPOjU7y6ilyyqgjDVaUzbsX9+4NxGmU61GVdwVlFmHE8PLYACAr8AQPLdsWddgoyNDEDXGA==",
+        "resolved": "9.0.23",
+        "contentHash": "iJflxg9GE30OiiEhoEIu08ivsW2Hp3kT/g5TObBKUxbtEHhRUEcWwPy1BlJi5A/aegfkcz5mVXcHupBLVk1l1g==",
         "dependencies": {
           "System.Threading.Tasks.Extensions": "4.5.4"
         }
@@ -266,8 +266,8 @@
       },
       "System.IO.Pipelines": {
         "type": "Transitive",
-        "resolved": "9.0.19",
-        "contentHash": "DzFLnKt9CGM8fQ7v92hHHrS+1HhbqDhVw5ju8ZoPY6zONPpVTx7lpxdka7FezO2ivlpSF9blo27IDGjC3sPibg==",
+        "resolved": "9.0.23",
+        "contentHash": "v29w+HGwDcp8pS2GXDDVNrGaKCZGJvdCOEc5fKgLBOMqN9dzmg/yFWUMpCHJixwdH2MEHGs7Lj8f2HN8+qtMFQ==",
         "dependencies": {
           "System.Buffers": "4.5.1",
           "System.Memory": "4.5.5",
@@ -322,8 +322,8 @@
       },
       "System.Text.Encodings.Web": {
         "type": "Transitive",
-        "resolved": "9.0.19",
-        "contentHash": "IfQdKDo8uQ1G0Jfd5lBYjsWoSV1Hq7joOD86B4zgUBPus/M/4ytHbq7OjgUrBrJcDOHDlFnjtuBbMMb6y24kLA==",
+        "resolved": "9.0.23",
+        "contentHash": "kxqzvxuhNrOX9zjHdEdmgFllxWK1vr3dvQLt3uLx0gwLM51FFf3GuJZvBAyGxE40VnywnncXAvsRLtKNs5Tg+g==",
         "dependencies": {
           "System.Buffers": "4.5.1",
           "System.Memory": "4.5.5",
@@ -348,7 +348,7 @@
       },
       "Microsoft.CodeAnalysis.Analyzers": {
         "type": "CentralTransitive",
-        "requested": "[5.9.0, )",
+        "requested": "[5.13.0, )",
         "resolved": "3.11.0",
         "contentHash": "v/EW3UE8/lbEYHoC2Qq7AR/DnmvpgdtAMndfQNmpuIMx/Mto8L5JnuCfdBYtgvalQOtfNCnxFejxuRrryvUTsg=="
       }
