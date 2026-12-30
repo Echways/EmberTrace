@@ -103,6 +103,14 @@ public sealed class SlowRequestCaptureTests
     }
 
     [TestMethod]
+    public async Task Drain_RejectsSubsequentCaptures()
+    {
+        var capture = Create();
+        await capture.DrainAsync(CancellationToken.None);
+        Assert.IsNull(capture.TryCapture(Slow(), "GET /a", Stopwatch.GetTimestamp(), Elapsed));
+    }
+
+    [TestMethod]
     public async Task FailedCapture_NeitherFaultsNorStartsTheCooldown()
     {
         var capture = Create();

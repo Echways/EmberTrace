@@ -66,14 +66,14 @@ public static class EmberTraceServiceCollectionExtensions
         OptionsBuilder<EmberTraceOptions> builder,
         Action<EmberTraceOptions>? configure)
     {
-        if (configure is not null)
-            builder.Configure(configure);
-
-        builder.PostConfigure(static options =>
+        builder.Configure(static options =>
         {
             if (options.Requests.IgnoredPaths.Length == 0)
-                options.Requests.IgnoredPaths = EmberTraceRequestOptions.DefaultIgnoredPaths;
+                options.Requests.IgnoredPaths = [.. EmberTraceRequestOptions.DefaultIgnoredPaths];
         });
+
+        if (configure is not null)
+            builder.Configure(configure);
 
         builder.ValidateOnStart();
 

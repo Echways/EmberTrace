@@ -25,6 +25,9 @@ public sealed class EmberTraceOptionsValidatorTests
 
     public static IEnumerable<object[]> InvalidOptions =>
     [
+        [Dump(dump => dump.FileNamePrefix = "../private"), "FileNamePrefix"],
+        [Dump(dump => dump.ApiKey = new string(' ', 20)), "ApiKey"],
+        [new EmberTraceOptions { MaxRetentionWindow = TimeSpan.FromDays(2) }, "MaxRetentionWindow"],
         [new EmberTraceOptions { ChunkCapacity = 0 }, "EmberTrace:ChunkCapacity"],
         [
             new EmberTraceOptions { MaxRetentionWindow = TimeSpan.FromSeconds(-1) },

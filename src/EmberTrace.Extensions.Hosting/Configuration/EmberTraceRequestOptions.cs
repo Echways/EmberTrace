@@ -9,5 +9,5 @@ public sealed class EmberTraceRequestOptions
     public bool RecordFlow { get; set; } = true;
     public string Category { get; set; } = "Http";
     public int MaxTrackedRoutes { get; set; } = 1024;
-    public string[] IgnoredPaths { get; set; } = DefaultIgnoredPaths;
+    public string[] IgnoredPaths { get; set; } = [.. DefaultIgnoredPaths];
 }

@@ -112,14 +112,14 @@ public class OpenTelemetryExportTests
     }
 
     [TestMethod]
-    [DataRow(true, 2)]
+    [DataRow(true, 1)]
     [DataRow(false, 0)]
-    public void FlowEvents_BecomeLinksOnTheEnclosingSpanOfTheirTrack(bool include, int expectedLinks)
+    public void FlowEvents_LinkThePreviousEnclosingSpanAcrossTracks(bool include, int expectedLinks)
     {
         var session = new TraceScript()
             .Begin(1, 0)
             .Flow(TraceEventKind.FlowStart, 9, Second / 4, 42)
-            .Flow(TraceEventKind.FlowStep, 9, Second / 2, 42)
+            .Flow(TraceEventKind.FlowStep, 9, Second / 2, 42, thread: 2)
             .End(1, Second)
             .Span(2, 0, Second, 2)
             .Flow(TraceEventKind.FlowEnd, 9, Second * 2, 42)
@@ -128,11 +128,14 @@ public class OpenTelemetryExportTests
         var spans = OpenTelemetryExport.CreateSpans(session,
             options: new OpenTelemetryExportOptions { BaseUtc = BaseUtc, IncludeFlowsAsLinks = include });
 
-        var links = spans.Single(s => s.DisplayName == "1").Links.ToArray();
-
-        Assert.HasCount(expectedLinks, links);
-        Assert.IsEmpty(spans.Single(s => s.DisplayName == "2").Links);
-        Assert.HasCount(expectedLinks == 0 ? 0 : 1, links.Select(l => l.Context.TraceId).Distinct());
+        var source = spans.Single(s => s.DisplayName == "1");
+        var target = spans.Single(s => s.DisplayName == "2");
+        Assert.IsTrue(source.IsStopped);
+        Assert.IsTrue(target.IsStopped);
+        Assert.IsEmpty(source.Links);
+        Assert.HasCount(expectedLinks, target.Links.ToArray());
+        if (include)
+            Assert.AreEqual(source.Context, target.Links.Single().Context);
     }
 
     [TestMethod]

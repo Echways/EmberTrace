@@ -67,10 +67,9 @@
             </summary>
         </member>
         <member name="P:EmberTrace.OpenTelemetry.OpenTelemetryExportOptions.IncludeFlowsAsLinks">
-            <summary>Whether every flow event becomes an
-                <see cref="T:System.Diagnostics.ActivityLink"/>
-                on the innermost scope open on its thread at that moment. Events of one flow share a trace id, which is
-                what ties the linked spans together. Default<see langword="true"/>.
+            <summary>Links a span to the previous distinct span on the same flow using its exported
+                <see cref="T:System.Diagnostics.ActivityContext"/>. Flow points outside spans add no links.
+                Defaults to <see langword="true"/>.
             </summary>
         </member>
         <member name="P:EmberTrace.OpenTelemetry.OpenTelemetryExportOptions.IncludeThreadIdTag">
