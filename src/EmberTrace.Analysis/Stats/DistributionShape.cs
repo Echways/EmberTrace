@@ -17,10 +17,12 @@ public sealed record DistributionShape(
     internal static DistributionShape FromSortedTicks(ReadOnlySpan<long> sorted, TickConverter conv)
     {
         var count = sorted.Length;
-        var mean = Mean(sorted);
         var median = SampleStatistics.PercentileTicks(sorted, 50);
+        // Subtract in integer ticks so adjacent durations above 2^53 stay distinct.
+        var meanOffset = MeanOffset(sorted, median);
+        var mean = median + meanOffset;
 
-        var coefficient = count >= MinSamplesForBimodality ? Sarle(sorted, mean) : 0;
+        var coefficient = count >= MinSamplesForBimodality ? Sarle(sorted, median, meanOffset) : 0;
         var isBimodal = coefficient > SarleThreshold;
         var reliable = count < MinSamplesForBimodality || (!isBimodal && MeanIsCloseToMedian(mean, median));
 
@@ -33,11 +35,11 @@ public sealed record DistributionShape(
             reliable);
     }
 
-    private static double Mean(ReadOnlySpan<long> values)
+    private static double MeanOffset(ReadOnlySpan<long> values, long median)
     {
         double sum = 0;
         foreach (var value in values)
-            sum += value;
+            sum += value - median;
 
         return values.IsEmpty ? 0 : sum / values.Length;
     }
@@ -50,12 +52,12 @@ public sealed record DistributionShape(
         return Math.Abs(mean - median) / median <= MaxMeanMedianGap;
     }
 
-    private static double Sarle(ReadOnlySpan<long> values, double mean)
+    private static double Sarle(ReadOnlySpan<long> values, long median, double meanOffset)
     {
         double m2 = 0, m3 = 0, m4 = 0;
         foreach (var value in values)
         {
-            var d = value - mean;
+            var d = (value - median) - meanOffset;
             var d2 = d * d;
             m2 += d2;
             m3 += d2 * d;
