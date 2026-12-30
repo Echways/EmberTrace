@@ -11,6 +11,22 @@ public class CallTreeTests
     private const int Parse = 3;
 
     [TestMethod]
+    public void Process_MergedTreeKeepsOverlappingFramesIndependent()
+    {
+        var trace = new TraceScript(1_000)
+            .Begin(Request, 0)
+            .Span(Query, 2, 5)
+            .End(Request, 10)
+            .Span(Request, 1, 7, thread: 2)
+            .ToSession().Process(groupByThread: false);
+
+        var request = Child(trace.GlobalRoot, Request);
+        AssertNode(request, 2, 16, 13);
+        AssertNode(Child(request, Query), 1, 3, 3);
+        Assert.AreEqual(2, trace.ThreadsSeen);
+    }
+
+    [TestMethod]
     public void Process_DeepStack_CanBeMergedAndExported()
     {
         const int depth = 20000;
