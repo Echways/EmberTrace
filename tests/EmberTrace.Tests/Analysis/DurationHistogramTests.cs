@@ -6,6 +6,22 @@ namespace EmberTrace.Tests.Analysis;
 public class DurationHistogramTests
 {
     [TestMethod]
+    public void SparseBuckets_PreserveEarlierCountsWhenExpandingInBothDirections()
+    {
+        var histogram = new DurationHistogram();
+        histogram.Add(1025);
+        histogram.Add(1024);
+        Assert.AreEqual(1025L, histogram.PercentileTicks(50));
+
+        histogram.Add(long.MaxValue);
+        histogram.Add(0);
+        histogram.Add(1026);
+        Assert.AreEqual(0L, histogram.PercentileTicks(20));
+        Assert.AreEqual(1027L, histogram.PercentileTicks(80));
+        Assert.AreEqual(long.MaxValue, histogram.PercentileTicks(100));
+    }
+
+    [TestMethod]
     public void PercentileTicks_P14OfFiftySamples_ReturnsSeven()
     {
         var histogram = new DurationHistogram();
@@ -13,6 +29,20 @@ public class DurationHistogramTests
             histogram.Add(ticks);
 
         Assert.AreEqual(7L, histogram.PercentileTicks(14));
+    }
+
+    [TestMethod]
+    public void TwoBuckets_TrackRepeatedExtremaUntilMiddleBucketArrives()
+    {
+        var histogram = new DurationHistogram();
+        foreach (var ticks in new[] { 9, 9, 1, 9, 1 })
+            histogram.Add(ticks);
+
+        Assert.AreEqual(1L, histogram.PercentileTicks(40));
+        Assert.AreEqual(9L, histogram.PercentileTicks(41));
+        histogram.Add(4);
+        Assert.AreEqual(4L, histogram.PercentileTicks(50));
+        Assert.AreEqual(9L, histogram.PercentileTicks(51));
     }
 
     [TestMethod]
