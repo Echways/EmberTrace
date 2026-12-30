@@ -10,6 +10,19 @@ namespace EmberTrace.Extensions.Hosting.Tests.Recording;
 [DoNotParallelize]
 public sealed class EmberTraceRecorderTests
 {
+    [TestMethod]
+    public void TryStop_LeavesReplacementSessionRunning()
+    {
+        var recorder = Create(new EmberTraceOptions());
+        Assert.IsTrue(recorder.TryStart());
+        Tracer.Stop();
+        Tracer.Start();
+
+        Assert.IsFalse(recorder.OwnsSession);
+        Assert.IsNull(recorder.TryStop());
+        Assert.IsTrue(Tracer.IsRunning);
+    }
+
     [TestCleanup]
     public void Cleanup()
     {

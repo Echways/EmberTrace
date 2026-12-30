@@ -6,6 +6,7 @@ namespace EmberTrace.Extensions.Hosting.Recording;
 internal static class HttpTraceIds
 {
     private static readonly ConcurrentDictionary<string, int> Ids = new(StringComparer.Ordinal);
+    private static readonly object Gate = new();
     private static int _registered;
 
     internal static RouteMetadataProvider Provider { get; } = new();
@@ -21,12 +22,14 @@ internal static class HttpTraceIds
         if (Ids.TryGetValue(name, out var id))
             return id;
 
-        if (Ids.Count >= maxTrackedRoutes)
-            return Ids.TryGetValue(fallbackName, out var fallbackId)
-                ? fallbackId
-                : Register(fallbackName, category);
+        lock (Gate)
+        {
+            if (Ids.TryGetValue(name, out id))
+                return id;
 
-        return Register(name, category);
+            var key = Ids.Count >= maxTrackedRoutes ? fallbackName : name;
+            return Ids.TryGetValue(key, out id) ? id : Register(key, category);
+        }
     }
 
     public static void Clear()
