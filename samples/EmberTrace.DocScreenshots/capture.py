@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -74,6 +73,8 @@ class Timeline:
 class Listing:
     name: str
     extension: str
+    report: str | None = None
+    section: str | None = None
 
 
 TIMELINES = [
@@ -91,6 +92,8 @@ LISTINGS = [
     Listing("generator-generated-code", ".cs"),
     Listing("auto-instrumentation-generated-code", ".cs"),
     Listing("troubleshooting-common", ".txt"),
+    Listing("first-trace-integrity", ".txt", "getting-started-first-trace", "Summary"),
+    Listing("analysis-percentiles", ".txt", "analysis-slice", "Hotspots (by inclusive)"),
 ]
 
 FLAME_GRAPH = "analysis-flame-graph"
@@ -143,7 +146,7 @@ def record_request_dump() -> None:
 
 def capture_timeline(browser: Browser, shot: Timeline) -> None:
     page = browser.new_page(viewport={"width": WIDTH, "height": 1400})
-    page.goto(PERFETTO, wait_until="networkidle")
+    page.goto(PERFETTO, wait_until="domcontentloaded")
     page.get_by_text("OK", exact=True).click()
     page.set_input_files("input[type=file]", str(OUT / f"{shot.name}.json"))
     page.wait_for_selector(".pf-track__canvas")
@@ -175,7 +178,7 @@ def capture_timeline(browser: Browser, shot: Timeline) -> None:
 
 def capture_flame_graph(browser: Browser) -> None:
     page = browser.new_page(viewport={"width": WIDTH, "height": 320})
-    page.goto(SPEEDSCOPE, wait_until="networkidle")
+    page.goto(SPEEDSCOPE, wait_until="domcontentloaded")
     page.set_input_files("input[type=file]", str(OUT / f"{FLAME_GRAPH}.folded"))
     page.get_by_text("Left Heavy").click()
     page.wait_for_timeout(1000)
@@ -184,13 +187,16 @@ def capture_flame_graph(browser: Browser) -> None:
 
 
 def capture_listing(browser: Browser, listing: Listing) -> None:
-    source = (OUT / f"{listing.name}{listing.extension}").read_text(encoding="utf-8-sig")
+    source = (OUT / f"{listing.report or listing.name}{listing.extension}").read_text(encoding="utf-8-sig")
+    if listing.section:
+        source = source[source.index(listing.section):].split("\n\n", 1)[0]
     lexer = CSharpLexer() if listing.extension == ".cs" else TextLexer()
     formatter = HtmlFormatter(style="github-dark", cssclass="code", linenos="inline")
     body = highlight(source.rstrip(), lexer, formatter)
 
-    page = browser.new_page(viewport={"width": CODE_WIDTH, "height": 600})
-    page.set_content(CODE_PAGE.format(width=CODE_WIDTH, style=formatter.get_style_defs(".code"), body=body))
+    width = 560 if listing.section == "Summary" else 980 if listing.section else CODE_WIDTH
+    page = browser.new_page(viewport={"width": width, "height": 600})
+    page.set_content(CODE_PAGE.format(width=width, style=formatter.get_style_defs(".code"), body=body))
     target = ASSETS / f"{listing.name}.png"
     page.locator(".code").screenshot(path=str(target))
     print(f"Saved: {target}")
@@ -205,7 +211,8 @@ def save(page: Page, name: str, clip: dict | None = None) -> None:
 
 def copy_reports() -> None:
     for report in REPORTS:
-        shutil.copyfile(OUT / report, ASSETS / report)
+        lines = (OUT / report).read_text(encoding="utf-8").splitlines()
+        (ASSETS / report).write_text("".join(line.rstrip() + "\n" for line in lines), encoding="utf-8")
         print(f"Saved: {ASSETS / report}")
 
 
