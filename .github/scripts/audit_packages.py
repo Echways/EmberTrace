@@ -10,14 +10,36 @@ SEVERITIES = ["low", "moderate", "high", "critical"]
 
 def load(path: str | None) -> dict:
     if not path:
-        return {}
+        raise ValueError("report path was not provided")
     file = Path(path)
     if not file.is_file() or not file.stat().st_size:
-        return {}
+        raise ValueError(f"report is missing or empty: {path}")
     try:
-        return json.loads(file.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {}
+        report = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"report is unreadable or invalid JSON: {path}") from error
+    if not isinstance(report, dict) or report.get("version") != 1:
+        raise ValueError(f"report has an invalid schema: {path}")
+    if any(str(log.get("level", "")).lower() in ("error", "warning")
+           for log in report.get("logs", [])):
+        raise ValueError(f"NuGet reported collection problems: {path}")
+    projects = report.get("projects")
+    if not isinstance(projects, list) or not projects:
+        raise ValueError(f"report has no projects: {path}")
+    for project in projects:
+        if not isinstance(project, dict) or not isinstance(project.get("path"), str):
+            raise ValueError(f"report has an invalid project: {path}")
+        # NuGet emits just the project path when there are no findings.
+        frameworks = project.get("frameworks", [])
+        if not isinstance(frameworks, list):
+            raise ValueError(f"report has invalid frameworks: {path}")
+        for framework in frameworks:
+            if not isinstance(framework, dict) or not isinstance(framework.get("framework"), str):
+                raise ValueError(f"report has an invalid framework: {path}")
+            for key in ("topLevelPackages", "transitivePackages"):
+                if key in framework and not isinstance(framework[key], list):
+                    raise ValueError(f"report has invalid {key}: {path}")
+    return report
 
 
 def walk(report: dict):
@@ -36,10 +58,17 @@ def main() -> int:
     parser.add_argument("--fail-on", choices=SEVERITIES + ["never"], default="moderate")
     args = parser.parse_args()
 
+    try:
+        vulnerable_report = load(args.vulnerable)
+        deprecated_report = load(args.deprecated)
+    except (ValueError, OSError) as error:
+        print(f"## Dependency audit: failed\n\nAudit report error: {error}")
+        return 1
+
     floor = SEVERITIES.index(args.fail_on) if args.fail_on != "never" else len(SEVERITIES)
 
     findings = []
-    for project, package, transitive in walk(load(args.vulnerable)):
+    for project, package, transitive in walk(vulnerable_report):
         for advisory in package.get("vulnerabilities") or []:
             findings.append({
                 "project": project,
@@ -53,12 +82,13 @@ def main() -> int:
     deprecations = [
         (project, package.get("id", "?"), package.get("resolvedVersion", "?"),
          ", ".join(package.get("deprecationReasons") or []))
-        for project, package, _ in walk(load(args.deprecated))
+        for project, package, _ in walk(deprecated_report)
         if package.get("deprecationReasons")
     ]
 
     blocking = [f for f in findings
-                if f["severity"] in SEVERITIES and SEVERITIES.index(f["severity"]) >= floor]
+                if args.fail_on != "never" and (f["severity"] not in SEVERITIES or
+                    SEVERITIES.index(f["severity"]) >= floor)]
 
     lines = [f"## Dependency audit: {'failed' if blocking else 'passed'}", ""]
     if findings:
