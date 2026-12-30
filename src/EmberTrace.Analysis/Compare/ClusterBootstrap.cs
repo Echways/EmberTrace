@@ -31,10 +31,21 @@ internal static class ClusterBootstrap
             return (double.NaN, double.NaN);
 
         ratios.Sort();
-        var tail = (1 - confidenceLevel) / 2;
-        var low = ratios[(int)Math.Floor(tail * (ratios.Count - 1))];
-        var high = ratios[(int)Math.Ceiling((1 - tail) * (ratios.Count - 1))];
-        return (low, high);
+        var tail = TailIndex(ratios.Count, confidenceLevel);
+        return (ratios[tail], ratios[ratios.Count - 1 - tail]);
+    }
+
+    internal static int TailIndex(int count, double confidenceLevel)
+    {
+        var last = count - 1;
+        if (last == 0)
+            return 0;
+
+        // Floor the tail position, comparing at the rounded confidence boundary
+        // so (1 - 0.8) * 10 / 2 does not discard one fewer observation.
+        var candidate = (int)Math.Round((1 - confidenceLevel) * last / 2);
+        var boundary = (last - 2.0 * candidate) / last;
+        return confidenceLevel > boundary ? candidate - 1 : candidate;
     }
 
     public static double Median(IReadOnlyList<double> values)
